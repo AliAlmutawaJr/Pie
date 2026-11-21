@@ -49,7 +49,6 @@
 
 
 #define LIFT(expr) [&] { return expr; }
-// #define LAMBDA(func) [] (auto&& ...v) { return func(std::forward<decltype(v)>(v...)); }
 
 
 namespace pie {
@@ -2106,17 +2105,21 @@ public:
 
 
     ValueType operator()(const expr::Access *acc) {
-        // in case user does self.xyz
-        if (auto var = dynamic_cast<const expr::Name*>(acc->var.get()); var and var->name == "self") {
-            if (selves.empty())
-                util::error("Can't use 'self' outside of class scope: " + acc->stringify());
+        // is this next `if` needed? Doesn't "self" already yield the object? why do I need a special case..
 
-            const auto value = checkMemberInThisObject(acc->name);
-            if (not value)
-                util::error("Name '" + acc->name + "' not found in object '" + acc->var->stringify());
+        // // in case user does self.xyz
+        // if (auto var = dynamic_cast<const expr::Name*>(acc->var.get()); var and var->name == "self") {
+        //     // I have a feeling this doesn't need to be checked here
+        //     // it should already be checked in static analysis
+        //     if (selves.empty()) util::error("Can't use 'self' outside of class scope: " + acc->stringify());
 
-            return *value;
-        }
+        //     const auto value = checkMemberInThisObject(acc->name);
+        //     if (not value)
+        //         util::error("Name '" + acc->name + "' not found in object '" + acc->var->stringify());
+
+        //     return *value;
+        // }
+
 
         auto left = std::visit(*this, acc->var->variant()).value;
 
@@ -5821,7 +5824,7 @@ There are no mistakes with art.)";
             return defer(call, std::move(args));
         }
 
-        if (name == "parse") {
+        if (name == "parse_expr") {
             return std::visit(TreeMaker{}, args[0]->variant());
         }
 
@@ -5920,7 +5923,7 @@ There are no mistakes with art.)";
         if (name == "run") {
             auto expanded = expandArgs(args, std::move(expand_at));
             arity_check(1, expanded);
-            if (not std::holds_alternative<std::string>(expanded[0])) util::error("`__builtin_run_text` needs a string of code");
+            if (not std::holds_alternative<std::string>(expanded[0])) util::error("`__builtin_run_text` requires a string as input");
 
             // the operators in scope right now, inner ones over outer ones
             Operators prefix_ops, ops;
@@ -6040,7 +6043,22 @@ There are no mistakes with art.)";
         }
 
 
+        // Since this is a meta function that operates on AST nodes rather than values
+        // it gets its special treatment here..
+        if (name == "reset") {
+            auto value1 = std::visit(*this, args[0]->variant()).value;
+
+            if (const auto& v = getVar(args[0]->var_ID, liftName(args[0].get())); not v) util::error("Reseting an unset value: " + args[0]->stringify());
+            else removeVar(args[0]->var_ID);
+
+            return value1;
+        }
+
+
+
         const auto unary_funcs = {
+            "parse",
+
             "next",
             "close_server",
 
@@ -6071,17 +6089,6 @@ There are no mistakes with art.)";
         };
 
 
-        // Since this is a meta function that operates on AST nodes rather than values
-        // it gets its special treatment here..
-        if (name == "reset") {
-            auto value1 = std::visit(*this, args[0]->variant()).value;
-
-            if (const auto& v = getVar(args[0]->var_ID, liftName(args[0].get())); not v) util::error("Reseting an unset value: " + args[0]->stringify());
-            else removeVar(args[0]->var_ID);
-
-            return value1;
-        }
-
 
         if (std::ranges::find(unary_funcs, name) != unary_funcs.end()) {
             auto expanded = expandArgs(args, std::move(expand_at));
@@ -6091,6 +6098,8 @@ There are no mistakes with art.)";
             // evaluating arguments from left to right as needed
             // first argument is always evaluated
             // const value::Value value1 = std::visit(*this, args[0]->variant()).value;
+            if (name == "parse") return execute(stdx::get<S<"parse">>(functions).value, {expanded[0]}, this);
+
             if (name == "wait"         ) return execute(stdx::get<S<"wait"      >>(functions).value, {expanded[0]}, this);
             if (name == "type"         ) return execute(stdx::get<S<"type"      >>(functions).value, {expanded[0]}, this);
             if (name == "len"          ) return execute(stdx::get<S<"len"       >>(functions).value, {expanded[0]}, this);
@@ -7436,6 +7445,5 @@ There are no mistakes with art.)";
 
 } // namespace interp
 } // namespace pie
-
 
 #undef LIFT

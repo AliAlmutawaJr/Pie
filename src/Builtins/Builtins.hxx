@@ -22,6 +22,7 @@ inline constexpr auto NAMES = {
 
     "__builtin_create_class",
     "__builtin_parse",
+    "__builtin_parse_expr",
 
     "__builtin_defer",
 

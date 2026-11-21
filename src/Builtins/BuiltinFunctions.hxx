@@ -25,6 +25,7 @@
 
 #include "Declarations.hxx"
 #include "ConstexprLookup.hxx"
+#include "../Interp/TreeMaker.hxx"
 #include "../Utils/utils.hxx"
 #include "../Value/Value.hxx"
 #include "../Http/Http.hxx"
@@ -56,6 +57,20 @@ inline auto handleNums(const auto& a, const auto& b, const auto& op) {
 
 //* ============================ FUNCTIONS ============================
 static constexpr auto functions = stdx::make_indexed_tuple<KeyFor>(
+    //* META FUNCTIONS
+    MapEntry<
+        S<"parse">,
+        Func<
+            decltype([](const auto& syntax, const auto&) {
+                return std::visit(interp::TreeMaker{}, syntax);
+            }),
+            TypeList<expr::Node>
+        >
+    >{},
+
+
+
+
     //* NULLARY FUNCTIONS
     MapEntry<
         S<"input_str">,
