@@ -10,11 +10,6 @@
 namespace pie {
 namespace value {
 
-struct Members;
-using Object = std::pair<type::TypePtr, std::shared_ptr<Members>>;
-
-
-
 
 std::string stringify(const Value& value, const size_t indent, const bool show_hidden) {
     static size_t depth = 0;

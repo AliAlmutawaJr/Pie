@@ -127,9 +127,8 @@ public:
 
 
     void operator()(expr::Class*);
-
     void operator()(expr::Union*);
-
+    void operator()(expr::Enum*);
 
     void operator()(expr::Match*);
 

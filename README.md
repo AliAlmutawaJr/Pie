@@ -54,6 +54,8 @@ If you're a windows dev and would like to contribute to Pie, writing a guide on 
 
 
 ### Todo (in order of priority)
+- [ ] Clean up `ClassValue` (internal)
+- [ ] value::Function
 - [ ] Overloading Dot Operator (x.y)
 - [ ] Add generators/coroutines!
 - [ ] Improve error messages (add line and column numbers)

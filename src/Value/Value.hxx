@@ -1,5 +1,6 @@
 #pragma once
 
+#include <memory>
 #include <string>
 #include <vector>
 #include <variant>
@@ -16,8 +17,14 @@
 namespace pie {
 namespace value {
 
+struct Variants;
 struct Fields;
+struct Members;
+struct Elements;
+struct Items;
 
+
+// todo: clean this up. ClassValue doesn't need to exist
 // idealy, should be defined in Type.cxx/hxx
 struct ClassValue {
     std::shared_ptr<Fields> blueprint;
@@ -27,16 +34,26 @@ struct ClassValue {
     std::vector<interp::NameSpace*> spaces;
 };
 
-struct Members;
+
+struct EnumVariant {
+    std::string name;
+    std::vector<type::TypePtr> types;
+
+    bool isCEnum() { return types.empty(); }
+};
+
+struct EnumObject {
+    std::string name;
+    std::shared_ptr<Elements> values;
+    std::shared_ptr<Members> members;
+};
 
 
-struct Elements;
-using Pack = std::shared_ptr<Elements>;
+using  Pack  = std::shared_ptr<Elements>;
+using Object = std::pair<type::TypePtr, std::shared_ptr<Members>>;
 struct List  { std::shared_ptr<Elements> elts; };
 struct Tuple { std::shared_ptr<Elements> elts; };
-
-struct Items;
-struct Map { std::shared_ptr<Items> items; };
+struct Map   { std::shared_ptr<Items> items;   };
 
 struct BuiltinFunction { std::string func_name; };
 
@@ -75,9 +92,9 @@ using ValuePtr = std::shared_ptr<Value>;
 std::string stringify(const Value& value, const size_t indent = {}, const bool show_hidden = false);
 [[nodiscard]] bool operator==(const Value& lhs, const Value& rhs) noexcept;
 
+}
+}
 
-}
-}
 
 // needed for maps
 template<>

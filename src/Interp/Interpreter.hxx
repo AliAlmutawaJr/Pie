@@ -32,6 +32,7 @@
 
 #include "../Declarations.hxx"
 #include "../Utils/utils.hxx"
+#include "../Utils/Overload.hxx"
 #include "../Diagnostic/Exceptions.hxx"
 #include "../Diagnostic/Sources.hxx"
 #include "../Lex/Token.hxx"
@@ -48,7 +49,7 @@
 #include "../Http/Http.hxx"
 
 
-#define LIFT(expr) [&] { return expr; }
+#define LAZY(expr) [&] { return expr; }
 
 
 namespace pie {
@@ -531,7 +532,7 @@ public:
             constexpr auto INFERRED = true;
             auto& pattern = get<expr::unpack::PatternPtr>(parameter);
             ScopeGuard sg{this};
-            bindPattern<INFERRED>(LIFT(expr::unpack::stringifyPattern(pattern.get())), pattern.get(), valuetype);
+            bindPattern<INFERRED>(LAZY(expr::unpack::stringifyPattern(pattern.get())), pattern.get(), valuetype);
 
             for (auto& [id, space_ref] : env.back()->env) {
                 auto& [ref, value, type] = space_ref;
@@ -1506,7 +1507,13 @@ public:
 
                 if constexpr (MODE == TEST) {
                     // `==` rather than >= no structural sub-typing in match cases
-                    if (not (*type == *type_of_value)) return false;
+                    if (type::isClass(type)) {
+                        if (not (*type == *type_of_value)) return false;
+                    }
+                    else {
+                        if (not type->typeCheck(this, valuetype.value, typeOf(valuetype.value))) return false;
+                    }
+                    // if (not (*type == *type_of_value)) return false;
                     // if (not (*type == *typeOf(valuetype.value))) return false;
                     // if (not (*type >= *typeOf(valuetype.value))) return false;
                 }
@@ -1874,8 +1881,8 @@ public:
 
 
     ValueType createClass(
-        std::vector<std::tuple<expr::Name, type::TypePtr, expr::ExprPtr>> fields,
-        value::Env names = {}
+        std::vector<std::tuple<expr::Name, type::TypePtr, expr::ExprPtr>> fields
+        // ,value::Env names = {}
     ) {
 
         value::Env captured;
@@ -1886,121 +1893,35 @@ public:
         }
 
 
-        for (auto& [key, value] : names.env) captured.env[std::move(key)] = std::move(value);
-        for (auto& [key, value] : names.op_env) captured.op_env[std::move(key)] = std::move(value);
-        for (auto& [key, value] : names.prefix_op_env) captured.prefix_op_env[std::move(key)] = std::move(value);
+        // for (auto& [key, value] : names.env) captured.env[std::move(key)] = std::move(value);
+        // for (auto& [key, value] : names.op_env) captured.op_env[std::move(key)] = std::move(value);
+        // for (auto& [key, value] : names.prefix_op_env) captured.prefix_op_env[std::move(key)] = std::move(value);
 
         return {
-                // getting lispy :sob: fuck this memory ass shit
-                std::make_shared<type::LiteralType>(
-                    std::make_shared<value::ClassValue>(
-                        std::make_shared<value::Fields>(
-                            std::move(fields)
-                        ),
-                        std::move(captured),
-                        current_space
-                    )
-                ),
-                type::builtins::Type()
-            };
+            // getting lispy :sob: fuck this memory ass shit
+            std::make_shared<type::LiteralType>(
+                std::make_shared<value::ClassValue>(
+                    std::make_shared<value::Fields>(
+                        std::move(fields)
+                    ),
+                    std::move(captured),
+                    current_space
+                )
+            ),
+            type::builtins::Type()
+        };
+
     }
 
     ValueType operator()(expr::Class *cls) {
         if (const auto& var = getVar(cls->var_ID, liftName(cls)); var) return *var;
-
         return createClass(std::move(cls)->fields);
-
-
-        // std::vector<std::tuple<expr::Name, type::TypePtr, value::ValuePtr>> members;
-
-        // ScopeGuard sg{this};
-        // for (const auto& [name, typ, expr] : cls->fields) {
-
-        //     type::TypePtr type = typ;
-
-        //     value::Value v;
-        //     if (type->text() == "Syntax") {
-        //         // members.push_back({{field.first.stringify(), type::builtins::Syntax()}, field.second->variant()});
-        //         type = type::builtins::Syntax();
-        //         v = expr->variant();
-        //     }
-        //     else {
-        //         type = validateType(std::move(type));
-
-        //         v = std::visit(*this, expr->variant());
-
-        //         typeCheck(v, type,
-        //             "In class member assignment '" +
-        //             name.stringify() + ": " + typ->text() + " = " + expr->stringify() +
-        //             "Type mis-match! Expected: " + type->text() + ", got: " + typeOf(v)->text()
-        //         );
-        //     }
-
-        //     // maybe not allowing the usage of previous members in the initializers of other members is the way? not sure
-        //     // addVar(name.stringify(), v, type);
-        //     members.push_back({name, type, std::make_shared<value::Value>(v)});
-        // }
-
-        // return // getting lispy :sob: fuck this memory ass shit
-        //     std::make_shared<type::LiteralType>(
-        //         std::make_shared<value::ClassValue>(
-        //             std::make_shared<value::Members>(
-        //                 std::move(members)
-        //             )
-        //         )
-        //     );
     }
 
-
-    // ValueType operator()(const expr::Union *onion) {
-    //     if (const auto& var = getVar(onion->var_ID, liftName(onion)); var) return *var;
-
-
-    //     std::vector<type::TypePtr> types;
-    //     for (auto& type_expr : onion->types) {
-    //         if (auto exp = dynamic_cast<expr::Expansion*>(type_expr.get())) {
-    //             auto pack = std::visit(*this, exp->pack->variant()).value;
-
-    //             if (not std::holds_alternative<value::Pack>(pack))
-    //                 util::error(
-    //                     "Expansion applied on a non-pack: " + exp->stringify() +
-    //                     "The supposed pack evaluated to: " + stringify(pack)
-    //                 );
-
-
-    //             for (auto& value : get<value::Pack>(pack)->values) {
-    //                 if (not std::holds_alternative<type::TypePtr>(value))
-    //                     util::error(
-    //                         "Union: " + onion->stringify() +
-    //                         "\ncontains an expansion: " + exp->stringify() +
-    //                         "\nwhich has a non-type: " + stringify(value)
-    //                     );
-
-    //                 types.push_back(std::move(get<type::TypePtr>(value)));
-    //             }
-    //         }
-    //         else {
-    //             auto type_value = std::visit(*this, type_expr->variant()).value;
-    //             if (not std::holds_alternative<type::TypePtr>(type_value))
-    //                 util::error(
-    //                     "Union: " + onion->stringify() +
-    //                     "\ncontains a non-type value: " + type_expr->stringify() +
-    //                     "\nwhich evaluated to: " + stringify(type_value)
-    //                 );
-
-    //             types.push_back(get<type::TypePtr>(type_value));
-    //         }
-
-    //         validateType(nullptr);
-    //     }
-
-    //     return {std::make_shared<type::UnionType>(std::move(types)), type::builtins::Type()};
-    // }
 
 
     ValueType operator()(const expr::Union *onion) {
         if (const auto& var = getVar(onion->var_ID, liftName(onion)); var) return *var;
-
 
         std::vector<type::TypePtr> types;
         for (auto& type : onion->types) {
@@ -2027,6 +1948,70 @@ public:
 
         return {std::make_shared<type::UnionType>(std::move(types)), type::builtins::Type()};
     }
+
+
+
+    ValueType operator()(const expr::Enum* enumeration) {
+        std::vector<type::Enum::Variant> variants;
+        variants.reserve(enumeration->variants.size());
+
+
+        const auto visitor =  util::Overload{
+            [    ] (const expr::Enum::Value& var) static -> type::Enum::Variant { return type::Enum::EnumValue{var.name}; },
+            [this] (const expr::Enum::Type & var)        -> type::Enum::Variant {
+                return type::Enum::EnumType{
+                    var.name,
+                    var.types
+                    | std::views::transform([this] (const auto& t) { return validateType(t); })
+                    | std::ranges::to<std::vector>()
+                };
+            }
+        };
+
+
+        std::ranges::transform(
+            enumeration->variants,
+            std::back_inserter(variants),
+            [&visitor] (const expr::Enum::Variant& var) {
+                return std::visit(visitor, var);
+            }
+        );
+
+
+
+        value::Env captured;
+        for (const auto& e : env) {
+            for (const auto& [key, value] : e->env) captured.env[key] = value;
+            for (const auto& [key, value] : e->op_env) captured.op_env[key] = value;
+            for (const auto& [key, value] : e->prefix_op_env) captured.prefix_op_env[key] = value;
+        }
+
+
+        return {
+            std::make_shared<type::Enum>(
+                std::move(variants),
+                std::make_shared<value::Fields>(std::move(enumeration->fields)),
+                std::move(captured),
+                current_space
+            ),
+            type::builtins::Type()
+        };
+
+        // return {
+        //     // getting lispy :sob: fuck this memory ass shit
+        //     std::make_shared<type::LiteralType>(
+        //         std::make_shared<value::ClassValue>(
+        //             std::make_shared<value::Fields>(
+        //                 std::move(enumeration->fields)
+        //             ),
+        //             std::move(captured),
+        //             current_space
+        //         )
+        //     ),
+        //     type::builtins::Type()
+        // };
+    }
+
 
 
     ValueType objectAccess(const value::Object& obj, const std::string& name) {
@@ -2621,7 +2606,7 @@ There are no mistakes with art.)";
 
         // global access
         // we can deref since static analysis gurantees the variable existence
-        return *getVar(sa->name.ID, LIFT(sa->name.name));
+        return *getVar(sa->name.ID, LAZY(sa->name.name));
 
     }
 
@@ -2635,7 +2620,7 @@ There are no mistakes with art.)";
 
         for (const auto& kase : m->cases) {
             ScopeGuard sg{this};
-            if (matchPattern<PatternMode::TEST>(LIFT(m->stringify()), kase.pattern.get(), valuetype)) {
+            if (matchPattern<PatternMode::TEST>(LAZY(m->stringify()), kase.pattern.get(), valuetype)) {
                 bool guard = true;
                 if (kase.guard) {
                     const value::Value& cond = std::visit(*this, kase.guard->variant()).value;
@@ -2681,7 +2666,7 @@ There are no mistakes with art.)";
             // a hole where a param is declared (`(\p) => ...`) never got an ID, so it's always looked up by name
             const value::Value value = [&] {
                 const auto id = hole->var_ID == -1 ? std::to_underlying(analysis::LexicalAnalysis::ReservedIDs::DYNAMIC) : hole->var_ID;
-                if (const auto var = getVar(id, LIFT(name)); var) return var->value;
+                if (const auto var = getVar(id, LAZY(name)); var) return var->value;
                 if (const auto var = dynamicLookup(name   ); var) return var->value;
 
                 if (dynamic_cast<const expr::Name*>(hole->expr.get()))
@@ -5193,7 +5178,7 @@ There are no mistakes with art.)";
             args_size,
             sg,
             args_env,
-            LIFT(call->stringify())
+            LAZY(call->stringify())
         );
 
 
@@ -7446,4 +7431,4 @@ There are no mistakes with art.)";
 } // namespace interp
 } // namespace pie
 
-#undef LIFT
+#undef LAZY

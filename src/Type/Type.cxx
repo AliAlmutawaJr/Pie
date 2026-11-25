@@ -1,10 +1,10 @@
-#include "Type.hxx"
-#include "../Interp/Interpreter.hxx"
-#include "Value/Value.hxx"
-
 #include <algorithm>
 #include <ranges>
 #include <variant>
+
+#include "Type.hxx"
+#include "../Interp/Interpreter.hxx"
+#include "Value/Value.hxx"
 
 
 namespace pie {
@@ -261,6 +261,54 @@ namespace type {
 
         // anything else: a union accepts a type if *any* of its members does
         return std::ranges::any_of(types, [&other](const TypePtr& type) { return *type >= other; });
+    }
+
+
+
+    // * Enum Type * //
+    std::string Enum::text(const size_t indent) const {
+        std::string s = "enum {\n";
+
+        const std::string space(indent + 4, ' ');
+        for (const auto& variant : variants) {
+            s += space + stringifyVariant(variant, indent + 4) + ",\n";
+        }
+        s.pop_back(); s.pop_back(); s.push_back('\n');
+
+
+
+        if (fields->fields.size()) {
+            s.pop_back();
+            s.push_back(';');
+            s.push_back('\n');
+
+            for (const auto& [name, type, expr] : fields->fields) {
+                s += space + name.stringify() + ": ";
+                s += type::shouldReassign(type) ? "Any" : type->text(indent + 4);
+                s += " = " + expr->stringify(indent + 4) + ";\n";
+            }
+        }
+
+        return s + std::string(indent, ' ') + '}';
+    }
+
+    bool Enum::involvesT(const Type& T) const {
+        return false;
+    }
+
+    bool Enum::typeCheck(interp::Visitor* visitor, const value::Value& v, const TypePtr& other) const {
+        return false;
+    }
+
+    bool Enum::operator> (const Type& other) const {
+        if (shouldReassign(other)) return true;
+        return strictlyGreater(*this, other);
+    }
+
+    bool Enum::operator>=(const Type& other) const {
+        if (shouldReassign(other)) return true;
+
+        return false;
     }
 
 

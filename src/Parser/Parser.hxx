@@ -282,8 +282,9 @@ public:
 
             case CLASS: return klass();
             case UNION: return onion();
+            case ENUM : return enumeration();
             case MATCH: return match();
-            case LOOP:  return loop ();
+            case LOOP : return loop ();
 
             case BREAK: 
                 // if (check(SEMI)) return std::make_shared<expr::Break>();
@@ -810,7 +811,7 @@ public:
                     EMPTY_BODY
                 });
 
-            } while (false /* match(OR) */); // will disallowing multiple cases for now
+            } while (false /* match(OR) */); // disallowing multiple cases for now
 
 
             consume(FAT_ARROW);
@@ -886,6 +887,67 @@ public:
         }
 
         return std::make_shared<expr::Union>(std::move(types));
+    }
+
+
+    expr::ExprPtr enumeration() {
+        using enum token::TokenKind;
+
+        const auto parseVariant = [this] -> expr::Enum::Variant {
+            std::string name = parseExpr()->stringify();
+
+            if (match(L_BRACE)) {
+                if (match(R_BRACE)) return expr::Enum::Type{std::move(name), {}};
+
+                std::vector<type::TypePtr> types;
+                do types.push_back(parseType()); while (match(COMMA));
+
+                consume(R_BRACE);
+
+                return expr::Enum::Type{std::move(name), std::move(types)};
+            }
+
+            return expr::Enum::Value{ std::move(name) };
+        };
+
+
+        consume(L_BRACE);
+
+
+        if (match(R_BRACE)) return std::make_shared<expr::Enum>(std::vector<expr::Enum::Variant>{});
+
+
+        std::vector<expr::Enum::Variant> variants;
+
+        for (variants.push_back(parseVariant()); match(COMMA); variants.push_back(parseVariant()));
+
+        if (match(COMMA)) {
+            consume(R_BRACE);
+            return std::make_shared<expr::Enum>(std::move(variants));
+        }
+
+        if (match(R_BRACE)) {
+            return std::make_shared<expr::Enum>(std::move(variants));
+        }
+
+
+        consume(SEMI);
+
+        std::vector<std::tuple<expr::Name, type::TypePtr, expr::ExprPtr>> members;
+
+
+        while (not match(R_BRACE)) {
+            auto expr = parseExpr();
+            consume(SEMI);
+
+            auto ass = dynamic_cast<expr::Assignment*>(expr.get());
+            if (not ass) util::error<except::SyntaxError>("Can only have assignments in enum definition!");
+
+            members.push_back({expr::Name{ass->lhs->stringify(), ass->lhs->span}, std::move(ass)->type , std::move(ass)->rhs});
+        }
+
+
+        return std::make_shared<expr::Enum>(std::move(variants), std::move(members));
     }
 
 
@@ -2052,13 +2114,14 @@ public:
 
             Patterns patterns;
 
-            if (match(R_BRACE)) return std::make_unique<List>(std::move(patterns));
+            if (match(R_BRACE)) goto then; // return std::make_unique<List>(std::move(patterns));
 
 
             do patterns.push_back(parseUnpackmentPattern<Context::FOLLOWED_BY_ASSIGNMENT>()); while(match(COMMA));
 
             consume(R_BRACE);
 
+            then:
             type::TypePtr type  = nullptr;
             expr::ExprPtr value = nullptr;
 

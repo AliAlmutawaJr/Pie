@@ -710,6 +710,11 @@ void LexicalAnalysis::operator()(expr::Union *onion) {
 }
 
 
+void LexicalAnalysis::operator()(expr::Enum*) {
+
+}
+
+
 
 // void LexicalAnalysis::checkPattern(expr::unpack::Pattern& pat) {
 //     if (std::holds_alternative<expr::Match::Case::Pattern::Single>(pat.pattern)) {

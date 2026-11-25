@@ -35,6 +35,8 @@ namespace interp {
 }
 
 namespace value {
+    struct Fields;
+    struct ClassValue;
     struct Value;
     using ValuePtr = std::shared_ptr<Value>;
 
@@ -105,6 +107,7 @@ using Node = std::variant<
     struct InferredUnpackment*,
     struct Class             *,
     struct Union             *,
+    struct Enum              *,
     struct Match             *,
     struct Type              *,
     struct Loop              *,

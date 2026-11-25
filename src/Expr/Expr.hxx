@@ -888,8 +888,8 @@ inline std::string stringifyPattern(const unpack::Pattern *pattern, const size_t
     else util::error();
 
 
-    if (pattern->type ) s += "`:` "  + pattern->type ->text     (indent + 4);
-    if (pattern->value) s += " `=` " + pattern->value->stringify(indent + 4);
+    if (pattern->type ) s += ": "  + pattern->type ->text     (indent + 4);
+    if (pattern->value) s += " = " + pattern->value->stringify(indent + 4);
 
     return s;
 }
@@ -1138,8 +1138,9 @@ struct Class : Expr {
         }
 
 
-        return s + std::string(indent, ' ') + "}";
+        return s + std::string(indent, ' ') + '}';
     }
+
 
     bool matches(Expr* code, Captures& captures) const override {
         const auto* that = dynamic_cast<const Class*>(code);
@@ -1215,12 +1216,98 @@ struct Union : Expr {
         for (const auto& type : types)
             if (type->involvesT(t)) return true;
 
-         return false;
+        return false;
     }
 
     Node variant() override { return this; }
 };
 
+
+
+struct Enum : Expr {
+    struct Value {
+        std::string name;
+    };
+    struct Type {
+        std::string name;
+        std::vector<type::TypePtr> types;
+    };
+
+    using Variant = std::variant<Value, Type>;
+
+    std::vector<Variant> variants;
+    std::vector<std::tuple<Name, type::TypePtr, ExprPtr>> fields;
+
+
+    Enum(std::vector<Variant> varis, std::vector<std::tuple<Name, type::TypePtr, ExprPtr>> fs = {}, util::SourceSpan sp = {}) noexcept
+    :
+    Expr{std::move(sp)},
+    variants{std::move(varis)},
+    fields{std::move(fs)}
+    { }
+
+
+
+    static std::string stringifyVariant(const Variant& variant, const size_t indent = 0) {
+        if (std::holds_alternative<Value>(variant)) return get<Value>(variant).name;
+        const auto& type_variant = get<Type>(variant);
+
+        std::string s = type_variant.name + " {\n";
+        for (const std::string space(indent + 4, ' '); const auto& type : type_variant.types) {
+            s += space + type->text(indent + 4) + ",\n";
+        }
+
+        s.pop_back(); s.pop_back(); s.push_back('\n');
+
+        return s + std::string(indent, ' ') + '}';
+    }
+
+    std::string stringify(const size_t indent = 0) const override {
+        std::string s = "enum {\n";
+
+        const std::string space(indent + 4, ' ');
+        for (const auto& variant : variants) {
+            s += space + stringifyVariant(variant, indent + 4) + ",\n";
+        }
+        s.pop_back(); s.pop_back(); s.push_back('\n');
+
+
+
+        if (fields.size()) {
+            s.pop_back();
+            s.push_back(';');
+            s.push_back('\n');
+
+            for (const auto& [name, type, expr] : fields) {
+                s += space + name.stringify() + ": ";
+                s += type::shouldReassign(type) ? "Any" : type->text(indent + 4);
+                s += " = " + expr->stringify(indent + 4) + ";\n";
+            }
+        }
+
+        return s + std::string(indent, ' ') + '}';
+    }
+
+
+    bool matches([[maybe_unused]] Expr* code, [[maybe_unused]] Captures& captures) const override {
+        return false;
+        // const auto* that = dynamic_cast<const Enum*>(code);
+        // if (not that or variants.size() != that->variants.size()) return false;
+
+        // for (const auto& [mine, theirs] : std::views::zip(variants, that->variants))
+        //     if (not sameType(mine, theirs)) return false;
+
+        // return true;
+    }
+
+
+    bool involvesName(const std::string_view ) const override {
+        return false;
+    }
+
+
+    Node variant() override { return this; }
+};
 
 
 struct Match : Expr {

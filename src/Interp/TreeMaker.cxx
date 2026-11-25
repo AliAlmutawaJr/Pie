@@ -371,6 +371,11 @@ namespace interp {
             {"types", listOf(types)},
         });
     }
+    value::Object TreeMaker::operator()(expr::Enum*) {
+        return makeObject({
+            {"node", "enum"},
+        });
+    }
 
     value::Object TreeMaker::operator()(expr::Match *m) {
         auto cases = value::makeList();

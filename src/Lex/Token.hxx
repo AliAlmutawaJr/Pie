@@ -69,6 +69,7 @@ enum class TokenKind {
     EXFIX,
     CLASS,
     UNION,
+    ENUM,
     MATCH,
     LOOP,
     BREAK,
@@ -121,6 +122,7 @@ constexpr const char* stringify(const TokenKind token) noexcept {
         case EXFIX :        return "EXFIX" ;
         case CLASS :        return "CLASS" ;
         case UNION :        return "UNION" ;
+        case ENUM  :        return "ENUM"  ;
         case MATCH :        return "MATCH" ;
 
         case LOOP    :      return "LOOP"    ;

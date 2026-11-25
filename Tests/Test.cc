@@ -52,6 +52,24 @@
 */
 
 
+
+
+TEST_CASE("Matching Against Value Types", "[Match]") {
+{
+    const auto src = R"PIE(
+
+match 1 {
+    : 1 => __builtin_print("one!");
+    _ => __builtin_print("none");
+};
+
+)PIE";
+
+    REQUIRE(pie::test::run(src) == R"(one!)");
+}
+}
+
+
 TEST_CASE("Customized Pattern Matching!", "[Match]") {
 {
     const auto src = R"PIE(

@@ -90,8 +90,8 @@ public:
     value::Object operator()(expr::BinaryFold*);
 
     value::Object operator()(expr::Class*);
-
     value::Object operator()(expr::Union*);
+    value::Object operator()(expr::Enum*);
 
     value::Object operator()(expr::Match*);
 

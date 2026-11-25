@@ -21,6 +21,7 @@ token::TokenKind keyword(const std::string_view word) noexcept {
 
     else if (word == "class") return CLASS;
     else if (word == "union") return UNION;
+    else if (word == "enum" ) return ENUM ;
     else if (word == "match") return MATCH;
 
     else if (word == "loop"    ) return LOOP;
