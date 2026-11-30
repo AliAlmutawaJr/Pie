@@ -1,22 +1,21 @@
 #pragma once
 
-#include <functional>
-#include <limits>
+#include <vector>
 #include <string>
 #include <string_view>
-#include <tuple>
-#include <type_traits>
-#include <variant>
-#include <vector>
 #include <unordered_map>
-#include <ranges>
-#include <algorithm>
-#include <iterator>
-#include <optional>
-#include <utility>
-#include <memory>
 #include <filesystem>
+#include <variant>
+#include <optional>
+#include <tuple>
+#include <algorithm>
+#include <ranges>
+#include <iterator>
+#include <memory>
+#include <utility>
+#include <limits>
 #include <concepts>
+#include <type_traits>
 
 
 #include <cctype>
@@ -33,7 +32,6 @@
 
 #include "../Declarations.hxx"
 #include "../Utils/utils.hxx"
-#include "../Utils/Overload.hxx"
 #include "../Diagnostic/Exceptions.hxx"
 #include "../Diagnostic/Sources.hxx"
 #include "../Lex/Token.hxx"
@@ -47,7 +45,7 @@
 #include "../Builtins/ConstexprLookup.hxx"
 #include "../Builtins/BuiltinFunctions.hxx"
 #include "TreeMaker.hxx"
-#include "../Http/Http.hxx"
+
 
 
 #define LAZY(expr) [&] { return expr; }
@@ -5663,7 +5661,7 @@ There are no mistakes with art.)";
 
         if (type::isClass(type)) return constructClass(call, std::move(type));
 
-        if (auto enm = type::isEnumVariant(type)) return constructEnumVariant(call, std::move(type));
+        if (type::isEnumVariant(type)) return constructEnumVariant(call, std::move(type));
 
         if (not call->args.empty()) util::error("Can't pass arguments to non-class types: " + call->stringify());
         if (type::isFunction(type)) util::error("Can't default-construct a function type: " + call->stringify());

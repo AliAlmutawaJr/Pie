@@ -1,7 +1,6 @@
-#include <algorithm>
-#include <functional>
-#include <ranges>
 #include <variant>
+#include <algorithm>
+#include <ranges>
 
 #include "Type.hxx"
 #include "../Interp/Interpreter.hxx"
