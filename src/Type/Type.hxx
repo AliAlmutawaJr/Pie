@@ -33,10 +33,10 @@ struct Type {
 
 
 
-struct ExprType : Type {
+struct Expr final : Type {
     expr::ExprPtr t;
 
-    explicit ExprType(expr::ExprPtr s) noexcept : t{std::move(s)} {}
+    explicit Expr(expr::ExprPtr s) noexcept : t{std::move(s)} {}
 
     std::string text(const size_t indent = 0) const override;
     bool involvesT(const Type& T) const override;
@@ -46,14 +46,14 @@ struct ExprType : Type {
     bool operator>=(const Type& other) const override;
 
 
-    TypePtr clone() const override { return std::make_shared<ExprType>(*this); }
+    TypePtr clone() const override { return std::make_shared<Expr>(*this); }
 };
 
 
-struct BuiltinType : Type {
+struct Builtin final : Type {
     std::string t;
 
-    explicit BuiltinType(std::string s) noexcept : t{std::move(s)} { }
+    explicit Builtin(std::string s) noexcept : t{std::move(s)} { }
 
     std::string text(const size_t = 0) const override { return t; };
     bool involvesT(const Type& T) const override { return T == *this; }
@@ -62,13 +62,13 @@ struct BuiltinType : Type {
     bool operator> (const Type& other) const override;
     bool operator>=(const Type& other) const override;
 
-    TypePtr clone() const override { return std::make_shared<BuiltinType>(*this); }
+    TypePtr clone() const override { return std::make_shared<Builtin>(*this); }
 };
 
 
-struct BuiltinFunctionType : Type {
+struct BuiltinFunc final : Type {
 
-    explicit BuiltinFunctionType() noexcept { }
+    explicit BuiltinFunc() noexcept { }
 
     std::string text(const size_t = 0) const override { return "BuiltinFunction"; }
     bool involvesT(const Type& T) const override { return T == *this; }
@@ -77,13 +77,13 @@ struct BuiltinFunctionType : Type {
     bool operator> (const Type& other) const override;
     bool operator>=(const Type&) const override;
 
-    TypePtr clone() const override { return std::make_shared<BuiltinFunctionType>(*this); }
+    TypePtr clone() const override { return std::make_shared<BuiltinFunc>(*this); }
 };
 
 
-struct AddressType : Type {
+struct Pointer final : Type {
 
-    explicit AddressType() noexcept { }
+    explicit Pointer() noexcept { }
 
     std::string text(const size_t = 0) const override { return "Address"; }
     bool involvesT(const Type& T) const override { return T == *this; }
@@ -92,11 +92,11 @@ struct AddressType : Type {
     bool operator> (const Type& other) const override;
     bool operator>=(const Type&) const override;
 
-    TypePtr clone() const override { return std::make_shared<AddressType>(*this); }
+    TypePtr clone() const override { return std::make_shared<Pointer>(*this); }
 };
 
 
-struct ValueType : Type {
+struct ValueType final : Type {
     std::shared_ptr<pie::value::Value> val;
 
     explicit ValueType(std::shared_ptr<pie::value::Value> v) noexcept : val{std::move(v)} {}
@@ -115,10 +115,10 @@ struct ValueType : Type {
 };
 
 
-struct ConceptType : Type {
+struct Concept final : Type {
     value::ValuePtr func; // should this be std::shared_ptr<expr::Closure>?? or 
 
-    explicit ConceptType(value::ValuePtr v) noexcept : func{std::move(v)} {}
+    explicit Concept(value::ValuePtr v) noexcept : func{std::move(v)} {}
 
     std::string text(const size_t indent = 0) const override;
     bool involvesT(const Type& T) const override { return T == *this; }
@@ -130,14 +130,14 @@ struct ConceptType : Type {
     bool operator>(const Type&) const override { return false; }
     bool operator>=(const Type& other) const override;
 
-    TypePtr clone() const override { return std::make_shared<ConceptType>(*this); }
+    TypePtr clone() const override { return std::make_shared<Concept>(*this); }
 };
 
 
-struct LiteralType : Type {
+struct Class final : Type {
     std::shared_ptr<value::ClassValue> cls;
 
-    explicit LiteralType(std::shared_ptr<pie::value::ClassValue> c) noexcept : cls{std::move(c)} {}
+    explicit Class(std::shared_ptr<pie::value::ClassValue> c) noexcept : cls{std::move(c)} {}
 
     std::string text(const size_t indent = 0) const override;
     bool involvesT(const Type& T) const override { return T == *this; }
@@ -148,22 +148,34 @@ struct LiteralType : Type {
     bool operator>(const Type& other) const override;
     bool operator>=(const Type& other) const override;
 
-    TypePtr clone() const override { return std::make_shared<LiteralType>(*this); }
+    TypePtr clone() const override { return std::make_shared<Class>(*this); }
 };
 
 
-struct UnionType : Type {
+struct Union final : Type {
     std::vector<TypePtr> types;
 
-    explicit UnionType(std::vector<TypePtr> ts) noexcept : types{std::move(ts)} {}
+    explicit Union(std::vector<TypePtr> ts) noexcept : types{std::move(ts)} {}
 
 
     std::optional<TypePtr> whichType(interp::Visitor *v, const value::Value& value, const TypePtr& type) const {
-        for (const auto& t : types) {
-            if (t->typeCheck(v, value, type)) return t;
-        }
+        // for (const auto& t : types) {
+        //     if (t->typeCheck(v, value, type)) return t;
+        // }
+        // return {};
 
-        return {};
+        std::vector<TypePtr> fits;
+        for (const auto& t : types) if (t->typeCheck(v, value, type)) fits.push_back(t);
+
+        if (fits.empty()) return {};
+
+        // pick the most specfic
+        for (const auto& t : fits)
+            if (std::ranges::all_of(fits, [&t](const TypePtr& u) { return *u >= *t; })) return t;
+
+
+        // pick the first one that fit
+        return fits.front();
     }
 
     std::string text(const size_t indent = 0) const override;
@@ -173,49 +185,79 @@ struct UnionType : Type {
     bool operator>(const Type& other) const override;
     bool operator>=(const Type& other) const override;
 
-    TypePtr clone() const override { return std::make_shared<UnionType>(*this); }
+    TypePtr clone() const override { return std::make_shared<Union>(*this); }
 };
 
 
-struct Enum : Type {
-    struct EnumValue { std::string name;                                   };
-    struct EnumType  { std::string name; std::vector<type::TypePtr> types; };
-    using Variant = std::variant<EnumValue, EnumType>;
+// struct EnumValue final : Type {
+//     std::string name;
 
-    std::vector<Variant> variants;
+//     explicit EnumValue(std::string n) : name{std::move(n)} { }
+
+//     std::string text(const size_t = 0) const override { return name; }
+
+//     bool involvesT(const Type& T) const override;
+//     bool typeCheck(interp::Visitor*, const value::Value&, const TypePtr& other) const override;
+
+//     bool operator>(const Type&) const override;
+//     bool operator>=(const Type&) const override;
+
+//     TypePtr clone() const override { return std::make_shared<EnumValue>(*this); }
+// };
+
+
+
+struct EnumVariant final : Type {
+    std::string name;
+    std::vector<TypePtr> types;
     std::shared_ptr<value::Fields> fields;
+
+    std::vector<TypePtr> siblings; // (and self)
 
     // captured environment
     value::Env env;
     // the namespace the class was declared in
     std::vector<interp::NameSpace*> spaces;
 
-    Enum(
-        std::vector<Variant> varis,
+    EnumVariant(
+        std::string n,
+        std::vector<TypePtr> ts,
         std::shared_ptr<value::Fields> flds,
+        std::vector<TypePtr> sb,
         value::Env e,
         std::vector<interp::NameSpace*> sp
     ) noexcept :
-    variants{std::move(varis)},
+    name{std::move(n)},
+    types{std::move(ts)},
     fields{std::move(flds)},
+    siblings{std::move(sb)},
     env{std::move(e)},
     spaces{std::move(sp)}
     { }
 
+    std::string text(const size_t = 0) const override;
+    bool involvesT(const Type& T) const override;
+    bool typeCheck(interp::Visitor*, const value::Value&, const TypePtr& other) const override;
 
-    static std::string stringifyVariant(const Variant& variant, const size_t indent = 0) {
-        if (std::holds_alternative<EnumValue>(variant)) return get<EnumValue>(variant).name;
-        const auto& type_variant = get<EnumType>(variant);
+    bool operator>(const Type&) const override;
+    bool operator>=(const Type&) const override;
 
-        std::string s = type_variant.name + " {\n";
-        for (const std::string space(indent + 4, ' '); const auto& type : type_variant.types) {
-            s += space + type->text(indent + 4) + ",\n";
-        }
+    TypePtr clone() const override { return std::make_shared<EnumVariant>(*this); }
+};
 
-        s.pop_back(); s.pop_back(); s.push_back('\n');
 
-        return s + std::string(indent, ' ') + '}';
-    }
+
+struct Enum final : Type {
+    std::vector<EnumVariant> variants;
+    std::shared_ptr<value::Fields> fields;
+
+    Enum(
+        std::vector<EnumVariant> varis,
+        std::shared_ptr<value::Fields> flds
+    ) noexcept :
+    variants{std::move(varis)},
+    fields{std::move(flds)}
+    { }
 
 
     std::string text(const size_t indent = 0) const override;
@@ -229,10 +271,10 @@ struct Enum : Type {
 };
 
 
-struct TupleType final : Type {
+struct Tuple final : Type {
     std::vector<TypePtr> types;
 
-    explicit TupleType(std::vector<TypePtr> ts) : types{std::move(ts)} {}
+    explicit Tuple(std::vector<TypePtr> ts) : types{std::move(ts)} {}
 
     std::string text(const size_t = 0) const override;
     bool involvesT(const Type& T) const override;
@@ -241,20 +283,20 @@ struct TupleType final : Type {
     bool operator>(const Type&) const override;
     bool operator>=(const Type&) const override;
 
-    TypePtr clone() const override { return std::make_shared<TupleType>(*this); }
+    TypePtr clone() const override { return std::make_shared<Tuple>(*this); }
 };
 
 
 
-struct FuncType final : Type {
+struct Func final : Type {
     std::vector<TypePtr> params;
     std::vector<TypePtr> pos_params;
     std::vector<TypePtr> kw_params;
     TypePtr ret;
 
-    std::vector<std::string> kw_names;     // in step with kw_params
+    std::vector<std::string> kw_names; // in step with kw_params
 
-    FuncType(
+    Func(
         std::vector<TypePtr> ps,
         std::vector<TypePtr> pos,
         std::vector<TypePtr> kw,
@@ -275,15 +317,15 @@ struct FuncType final : Type {
     bool operator>(const Type& other) const override;
     bool operator>=(const Type& other) const override;
 
-    TypePtr clone() const override { return std::make_shared<FuncType>(*this); }
+    TypePtr clone() const override { return std::make_shared<Func>(*this); }
 };
 
 
 
-struct VariadicType final : Type {
+struct Variadic final : Type {
     TypePtr type;
 
-    explicit VariadicType(TypePtr t) : type{std::move(t)} {}
+    explicit Variadic(TypePtr t) : type{std::move(t)} {}
 
     std::string text(const size_t = 0) const override;
     bool involvesT(const Type& T) const override { return type->involvesT(T); }
@@ -292,14 +334,14 @@ struct VariadicType final : Type {
     bool operator>(const Type& other) const override;
     bool operator>=(const Type& other) const override;
 
-    TypePtr clone() const override { return std::make_shared<VariadicType>(*this); }
+    TypePtr clone() const override { return std::make_shared<Variadic>(*this); }
 };
 
 
-struct ListType final : Type {
+struct List final : Type {
     TypePtr type;
 
-    explicit ListType(TypePtr t) : type{std::move(t)} {}
+    explicit List(TypePtr t) : type{std::move(t)} {}
 
     std::string text(const size_t = 0) const override;
     bool involvesT(const Type& T) const override { return type->involvesT(T); }
@@ -309,14 +351,15 @@ struct ListType final : Type {
     bool operator>(const Type& other) const override;
     bool operator>=(const Type& other) const override;
 
-    TypePtr clone() const override { return std::make_shared<ListType>(*this); }
+    TypePtr clone() const override { return std::make_shared<List>(*this); }
 };
 
-struct MapType final : Type {
+
+struct Map final : Type {
     TypePtr key_type;
     TypePtr val_type;
 
-    MapType(TypePtr t1, TypePtr t2) : key_type{std::move(t1)}, val_type{std::move(t2)} {}
+    Map(TypePtr t1, TypePtr t2) : key_type{std::move(t1)}, val_type{std::move(t2)} {}
 
     std::string text(const size_t indent = 0) const override;
     bool involvesT(const Type& T) const override { return key_type->involvesT(T) or val_type->involvesT(T); }
@@ -325,7 +368,7 @@ struct MapType final : Type {
     bool operator>(const Type& other) const override;
     bool operator>=(const Type& other) const override;
 
-    TypePtr clone() const override { return std::make_shared<MapType>(*this); }
+    TypePtr clone() const override { return std::make_shared<Map>(*this); }
 };
 
 
@@ -351,17 +394,17 @@ struct TryReassign : Type {
 
 //* these builtins could be their own types!
 namespace builtins {
-    inline TypePtr Int    () { return std::make_shared<BuiltinType>("Int"   ); }
-    inline TypePtr Double () { return std::make_shared<BuiltinType>("Double"); }
-    inline TypePtr Bool   () { return std::make_shared<BuiltinType>("Bool"  ); }
-    inline TypePtr String () { return std::make_shared<BuiltinType>("String"); }
-    inline TypePtr Any    () { return std::make_shared<BuiltinType>("Any"   ); }
-    inline TypePtr Syntax () { return std::make_shared<BuiltinType>("Syntax"); }
-    inline TypePtr Type   () { return std::make_shared<BuiltinType>("Type"  ); }
+    inline TypePtr Int    () { return std::make_shared<Builtin>("Int"   ); }
+    inline TypePtr Double () { return std::make_shared<Builtin>("Double"); }
+    inline TypePtr Bool   () { return std::make_shared<Builtin>("Bool"  ); }
+    inline TypePtr String () { return std::make_shared<Builtin>("String"); }
+    inline TypePtr Any    () { return std::make_shared<Builtin>("Any"   ); }
+    inline TypePtr Syntax () { return std::make_shared<Builtin>("Syntax"); }
+    inline TypePtr Type   () { return std::make_shared<Builtin>("Type"  ); }
 
-    inline TypePtr BuiltinFunction() { return std::make_shared<BuiltinFunctionType>(); }
+    inline TypePtr BuiltinFunction() { return std::make_shared<BuiltinFunc>(); }
 
-    inline TypePtr Address() { return std::make_shared<AddressType>(); }
+    inline TypePtr Address() { return std::make_shared<Pointer>(); }
 
     inline TypePtr _      () { return std::make_shared<TryReassign>(); };
 }
@@ -371,7 +414,7 @@ namespace builtins {
 // `T >= union { A; B; }` holds when T accepts every member: T >= A and T >= B.
 // Every non-union operator>= should start with this
 // so a union on the right is never compared by its text.
-inline bool acceptsEvery(const Type& self, const UnionType& u) {
+inline bool acceptsEvery(const Type& self, const Union& u) {
     return std::ranges::all_of(u.types, [&self](const TypePtr& member) { return self >= *member; });
 }
 
@@ -381,52 +424,60 @@ inline bool strictlyGreater(const Type& self, const Type& other) {
 }
 
 inline TypePtr VariadicOf(TypePtr type) {
-    return std::make_shared<VariadicType>(std::move(type));
+    return std::make_shared<Variadic>(std::move(type));
 }
 
 inline TypePtr ListOf(TypePtr type) {
-    return std::make_shared<ListType>(std::move(type));
+    return std::make_shared<List>(std::move(type));
 }
 
 inline TypePtr MapOf(TypePtr type1, TypePtr type2) {
-    return std::make_shared<MapType>(std::move(type1), std::move(type2));
+    return std::make_shared<Map>(std::move(type1), std::move(type2));
 }
 
 template <std::same_as<TypePtr>... Ts>
 inline TypePtr UnionOf(Ts... types) {
-    return std::make_shared<UnionType>(std::vector<TypePtr>{std::move(types)...});
+    return std::make_shared<Union>(std::vector<TypePtr>{std::move(types)...});
 }
 
 inline TypePtr UnionOf(std::vector<TypePtr> types) {
-    return std::make_shared<UnionType>(std::move(types));
+    return std::make_shared<Union>(std::move(types));
 }
 
 template <std::same_as<TypePtr>... Ts>
 inline TypePtr TupleOf(Ts... types) {
-    return std::make_shared<TupleType>(std::vector<TypePtr>{std::move(types)...});
+    return std::make_shared<Tuple>(std::vector<TypePtr>{std::move(types)...});
 }
 
 inline TypePtr TupleOf(std::vector<TypePtr> types) {
-    return std::make_shared<TupleType>(std::move(types));
+    return std::make_shared<Tuple>(std::move(types));
 }
 
 inline TypePtr Unit() {
-    return std::make_shared<TupleType>(std::vector<TypePtr>{});
+    return std::make_shared<Tuple>(std::vector<TypePtr>{});
 }
 
 
 
 
-inline ExprType* isExpr(const TypePtr& t) noexcept {
-    return dynamic_cast<ExprType*>(t.get());
+inline Expr* isExpr(const TypePtr& t) noexcept {
+    return dynamic_cast<Expr*>(t.get());
 }
 
-inline const FuncType* isFunction(const TypePtr& t) noexcept {
-    return dynamic_cast<FuncType*>(t.get());
+inline const Func* isFunction(const TypePtr& t) noexcept {
+    return dynamic_cast<Func*>(t.get());
 }
 
-inline const LiteralType* isClass(const TypePtr& t) noexcept {
-    return dynamic_cast<LiteralType*>(t.get());
+inline const Class* isClass(const TypePtr& t) noexcept {
+    return dynamic_cast<Class*>(t.get());
+}
+
+inline const Enum* isEnum(const TypePtr& t) noexcept {
+    return dynamic_cast<Enum*>(t.get());
+}
+
+inline const EnumVariant* isEnumVariant(const TypePtr& t) noexcept {
+    return dynamic_cast<EnumVariant*>(t.get());
 }
 
 inline const ValueType* isValue(const TypePtr& t) noexcept {
@@ -436,20 +487,20 @@ inline const ValueType* isValue(const Type& t) noexcept {
     return dynamic_cast<const ValueType*>(&t);
 }
 
-inline const UnionType* isUnion(const TypePtr& t) noexcept {
-    return dynamic_cast<UnionType*>(t.get());
+inline const Union* isUnion(const TypePtr& t) noexcept {
+    return dynamic_cast<Union*>(t.get());
 }
 
-inline const UnionType* isUnion(const Type& t) noexcept {
-    return dynamic_cast<const UnionType*>(&t);
+inline const Union* isUnion(const Type& t) noexcept {
+    return dynamic_cast<const Union*>(&t);
 }
 
-inline const VariadicType* isVariadic(const TypePtr& t) noexcept {
-    return dynamic_cast<VariadicType*>(t.get());
+inline const Variadic* isVariadic(const TypePtr& t) noexcept {
+    return dynamic_cast<Variadic*>(t.get());
 }
 
-inline const TupleType* isTuple(const TypePtr& t) noexcept {
-    return dynamic_cast<TupleType*>(t.get());
+inline const Tuple* isTuple(const TypePtr& t) noexcept {
+    return dynamic_cast<Tuple*>(t.get());
 }
 
 inline bool isUnit(const TypePtr& t) noexcept {
@@ -457,16 +508,16 @@ inline bool isUnit(const TypePtr& t) noexcept {
     return false;
 }
 
-inline const ListType* isList(const TypePtr& t) noexcept {
-    return dynamic_cast<ListType*>(t.get());
+inline const List* isList(const TypePtr& t) noexcept {
+    return dynamic_cast<List*>(t.get());
 }
 
-inline const MapType* isMap(const TypePtr& t) noexcept {
-    return dynamic_cast<MapType*>(t.get());
+inline const Map* isMap(const TypePtr& t) noexcept {
+    return dynamic_cast<Map*>(t.get());
 }
 
-inline BuiltinType* isBuiltin(const TypePtr& t) noexcept {
-    return dynamic_cast<BuiltinType*>(t.get());
+inline Builtin* isBuiltin(const TypePtr& t) noexcept {
+    return dynamic_cast<Builtin*>(t.get());
 }
 
 inline bool isAny(const TypePtr& t) noexcept {

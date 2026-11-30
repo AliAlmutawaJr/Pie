@@ -440,9 +440,9 @@ public:
             if constexpr (not ALLOW_VARIADIC) util::error<except::SyntaxError>("Can't have a variadic of a variadic type!");
 
             if (check(COMMA) or check(R_PAREN) or check(ASSIGN))
-                return std::make_shared<type::VariadicType>(type::builtins::Any());
+                return std::make_shared<type::Variadic>(type::builtins::Any());
 
-            return std::make_shared<type::VariadicType>(parseType<false>());
+            return std::make_shared<type::Variadic>(parseType<false>());
         }
 
 
@@ -454,7 +454,7 @@ public:
                 consume(R_PAREN);
 
                 if (match(THIN_ARROW)) {
-                    return std::make_shared<type::FuncType>(
+                    return std::make_shared<type::Func>(
                         std::vector<type::TypePtr>{}, // ps
                         std::vector<type::TypePtr>{}, // pos
                         std::vector<type::TypePtr>{}, //kw
@@ -571,7 +571,7 @@ public:
 
                 switch (phase) {
                     case Phase::NONE: // all of it was "either"
-                        return std::make_shared<type::FuncType>(
+                        return std::make_shared<type::Func>(
                             std::move(vec1),
                             std::move(vec2),
                             std::move(vec3),
@@ -579,7 +579,7 @@ public:
                         );
 
                     case Phase::ONE:  // positional-only ; keyword-only
-                        return std::make_shared<type::FuncType>(
+                        return std::make_shared<type::Func>(
                             std::move(vec3),
                             std::move(vec1),
                             std::move(vec2),
@@ -588,7 +588,7 @@ public:
                         );
 
                     case Phase::TWO:  // positional-only ; either ; keyword-only
-                        return std::make_shared<type::FuncType>(
+                        return std::make_shared<type::Func>(
                             std::move(vec2),
                             std::move(vec1),
                             std::move(vec3),
@@ -616,7 +616,7 @@ public:
 
 
             // just a grouping at this point, which means it's an expression
-            return std::make_shared<type::ExprType>(parseExpr());
+            return std::make_shared<type::Expr>(parseExpr());
         }
 
 
@@ -627,20 +627,20 @@ public:
                 constexpr auto NO_VARIADICS = false;
 
                 auto type1 = parseType<NO_VARIADICS>();
-                if (match(R_BRACE)) return std::make_shared<type::ListType>(std::move(type1));
+                if (match(R_BRACE)) return std::make_shared<type::List>(std::move(type1));
 
                 consume(COLON);
                 auto type2 = parseType<NO_VARIADICS>();
                 consume(R_BRACE);
 
-                return std::make_shared<type::MapType>(std::move(type1), std::move(type2));
+                return std::make_shared<type::Map>(std::move(type1), std::move(type2));
             }
             catch (...) {
                 // just a normal list/map expression
                 restore(std::move(snapshot));
 
                 constexpr auto DONT_PARSE_UNPACKMENT = false;
-                return std::make_shared<type::ExprType>(LBrace<DONT_PARSE_UNPACKMENT>());
+                return std::make_shared<type::Expr>(LBrace<DONT_PARSE_UNPACKMENT>());
             }
         }
 
@@ -656,7 +656,7 @@ public:
         }
 
         // or an expression
-        return std::make_shared<type::ExprType>(parseExpr<false>(prec::ASSIGNMENT_VALUE)); // stop at the assignment
+        return std::make_shared<type::Expr>(parseExpr<false>(prec::ASSIGNMENT_VALUE)); // stop at the assignment
     }
 
 
@@ -874,7 +874,7 @@ public:
             types.push_back(parseType());
 
             if (match(ELLIPSIS)) {
-                types.back() = std::make_shared<type::ExprType>(
+                types.back() = std::make_shared<type::Expr>(
                     std::make_shared<expr::Expansion>(
                         std::make_shared<expr::Type>(
                             std::move(types.back())
@@ -897,17 +897,17 @@ public:
             std::string name = parseExpr()->stringify();
 
             if (match(L_BRACE)) {
-                if (match(R_BRACE)) return expr::Enum::Type{std::move(name), {}};
+                if (match(R_BRACE)) return {std::move(name), {}};
 
                 std::vector<type::TypePtr> types;
                 do types.push_back(parseType()); while (match(COMMA));
 
                 consume(R_BRACE);
 
-                return expr::Enum::Type{std::move(name), std::move(types)};
+                return {std::move(name), std::move(types)};
             }
 
-            return expr::Enum::Value{ std::move(name) };
+            return {std::move(name), {}};
         };
 
 
@@ -1698,7 +1698,7 @@ public:
                 std::move(vec1),
                 std::move(vec2),
                 std::move(vec3),
-                type::FuncType{
+                type::Func{
                     std::move(types_1),
                     std::move(types_2),
                     std::move(types_3),
@@ -1717,7 +1717,7 @@ public:
                 std::move(vec3), // should be empty anyway
                 std::move(vec1),
                 std::move(vec2),
-                type::FuncType{
+                type::Func{
                     std::move(types_3),
                     std::move(types_1),
                     std::move(types_2),
@@ -1736,7 +1736,7 @@ public:
                 std::move(vec2),
                 std::move(vec1),
                 std::move(vec3),
-                type::FuncType{
+                type::Func{
                     std::move(types_2),
                     std::move(types_1),
                     std::move(types_3),
@@ -2397,7 +2397,7 @@ public:
                     std::vector<expr::Closure::Param>{}, // ps
                     std::vector<expr::Closure::Param>{}, // pos
                     std::vector<expr::Closure::Param>{}, // kw
-                    type::FuncType{
+                    type::Func{
                         {}, // ps
                         {}, // pos
                         {}, // kw
@@ -2416,7 +2416,7 @@ public:
                     std::vector<expr::Closure::Param>{}, // ps
                     std::vector<expr::Closure::Param>{}, // pos
                     std::vector<expr::Closure::Param>{}, // kw
-                    type::FuncType{
+                    type::Func{
                         {}, // ps
                         {}, // pos
                         {}, // kw
@@ -2432,7 +2432,7 @@ public:
 
             if (match(THIN_ARROW)) { // a function type
                 return std::make_shared<expr::Type>(
-                    std::make_shared<type::FuncType>(
+                    std::make_shared<type::Func>(
                         std::vector<type::TypePtr>{}, // ps
                         std::vector<type::TypePtr>{}, // pos
                         std::vector<type::TypePtr>{}, // kw

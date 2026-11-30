@@ -35,7 +35,7 @@ struct Env {
 };
 
 
-class LexicalAnalysis {
+class SemanticalAnalysis {
 public:
 
     // this is an arbitrary number. Coulda been anything
@@ -75,7 +75,7 @@ public:
 
     std::vector<size_t> indeces;
 
-    LexicalAnalysis(const size_t = 0);
+    SemanticalAnalysis(const size_t = 0);
 
 
     // void operator()(auto *node) { }
@@ -216,8 +216,8 @@ public:
     void unscope();
 
     struct ScopeGuard {
-        LexicalAnalysis* that;
-         ScopeGuard(LexicalAnalysis* t) : that{t} { that->scope(); }
+        SemanticalAnalysis* that;
+         ScopeGuard(SemanticalAnalysis* t) : that{t} { that->scope(); }
         ~ScopeGuard() { that->unscope(); }
     };
 };

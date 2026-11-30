@@ -9,7 +9,7 @@
 #include "../Diagnostic/Sources.hxx"
 #include "../Diagnostic/Diagnostic.hxx"
 #include "../Parser/Parser.hxx"
-#include "../Analysis/LexicalAnalysis.hxx"
+#include "../Analysis/SemanticalAnalysis.hxx"
 #include "../Interp/Interpreter.hxx"
 #include "../Compiler/Compiler.hxx"
 #include "../VM/VM.hxx"
@@ -35,7 +35,7 @@ namespace cli {
         const bool norun
     ) {
         Parser parser{canonical_root};
-        pie::analysis::LexicalAnalysis anal;
+        pie::analysis::SemanticalAnalysis anal;
         interp::Visitor visitor{{}, ".", argv};
 
         for (;;) try {
@@ -121,7 +121,7 @@ namespace cli {
         if (not norun) {
             if (print_parsed or print_tokens) puts("Output:\n");
 
-            pie::analysis::LexicalAnalysis anal;
+            pie::analysis::SemanticalAnalysis anal;
             for (auto& expr : exprs)
                 std::visit(anal, expr->variant());
 
@@ -186,7 +186,7 @@ namespace cli {
         if (not norun) {
             if (print_parsed or print_tokens) puts("Output:\n");
 
-            pie::analysis::LexicalAnalysis anal;
+            pie::analysis::SemanticalAnalysis anal;
             for (auto& expr : exprs)
                 std::visit(anal, expr->variant());
 

@@ -30,6 +30,7 @@ namespace except {
     DefineError(TypeMismatch       );
     DefineError(NameLookup         );
     DefineError(InvalidArgument    );
+    DefineError(Panic              );
     DefineError(OpeningDyLib       );
     DefineError(DyLibSymbolLookup  );
     DefineError(ThreadError        );

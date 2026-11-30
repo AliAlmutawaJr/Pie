@@ -1,4 +1,5 @@
 #include "Value.hxx"
+#include "Type/Type.hxx"
 
 #include <string>
 #include <utility>
@@ -91,7 +92,25 @@ std::string stringify(const Value& value, const size_t indent, const bool show_h
 
             s += std::string(indent, ' ') + '}';
         }
+    }
 
+    else if (std::holds_alternative<value::EnumObject>(value)) {
+        const auto& v = std::get<EnumObject>(value);
+        const auto *t = type::isEnumVariant(v.type);
+
+        if (v.values->values.empty()) {
+            s = t->name + " { }";
+        }
+        else {
+            s = t->name + " {\n";
+
+            const std::string space(indent + 4, ' ');
+            for (const auto& value : v.values->values) {
+                s += space + stringify(value, indent + 4) + ";\n";
+            }
+
+            s += std::string(indent, ' ') + '}';
+        }
 
     }
 
@@ -199,8 +218,8 @@ inline std::ostream& operator<<(std::ostream& os, const Environment& env) {
     if (std::holds_alternative<type::TypePtr>(lhs) and std::holds_alternative<type::TypePtr>(rhs)) {
 
         if (type::isClass(get<type::TypePtr>(lhs)) and type::isClass(get<type::TypePtr>(rhs))) {
-            const auto a = dynamic_cast<const type::LiteralType&>(*get<type::TypePtr>(lhs).get()).cls->blueprint->fields,
-                       b = dynamic_cast<const type::LiteralType&>(*get<type::TypePtr>(rhs).get()).cls->blueprint->fields;
+            const auto a = dynamic_cast<const type::Class&>(*get<type::TypePtr>(lhs).get()).cls->blueprint->fields,
+                       b = dynamic_cast<const type::Class&>(*get<type::TypePtr>(rhs).get()).cls->blueprint->fields;
 
             return a.size() == b.size() and
                 std::ranges::all_of(
@@ -227,6 +246,28 @@ inline std::ostream& operator<<(std::ostream& os, const Environment& env) {
             a.size() == b.size() and
             std::ranges::all_of(
                 std::views::zip(a, b),
+                [] (const auto& tuple) {
+                    const auto& [member1, member2] = tuple;
+                    const auto& [name1, type1, value1] = member1;
+                    const auto& [name2, type2, value2] = member2;
+
+                    return name1.stringify() == name2.stringify()
+                                  and *type1 == *type2
+                                  and *value1 == *value2;
+                }
+            );
+    }
+
+    if (std::holds_alternative<EnumObject>(lhs) and std::holds_alternative<EnumObject>(rhs)) {
+        const auto& a = get<EnumObject>(lhs), b = get<EnumObject>(rhs);
+        return
+            // a.first == b.first and
+            *a.type == *b.type and
+            a.values ->values .size() == b.values ->values .size() and
+            a.members->members.size() == b.members->members.size() and
+            a.values->values == b.values->values and
+            std::ranges::all_of(
+                std::views::zip(a.members->members, b.members->members),
                 [] (const auto& tuple) {
                     const auto& [member1, member2] = tuple;
                     const auto& [name1, type1, value1] = member1;

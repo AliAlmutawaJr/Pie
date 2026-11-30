@@ -62,7 +62,7 @@ src/
     Lex/            source -> tokens. Token.hxx has every token kind
     Parser/         tokens -> AST. Precedence.hxx has the precedence levels
     Expr/           the AST nodes
-    Analysis/       name resolution (LexicalAnalysis): gives every name an ID
+    Analysis/       name resolution (SemanticalAnalysis): gives every name an ID
     Interp/         the tree-walking interpreter (and FFI)
     Type/           types and type checking
     Value/          runtime values
@@ -83,11 +83,11 @@ spec.md             the spec
 
 2- **Parse**: `Parser` turns the tokens into a list of `expr::ExprPtr`. Operators are known while parsing, so the parser keeps track of which ones are declared in each scope. An `import` parses the imported file right there.
 
-3- **Analyze**: `analysis::LexicalAnalysis` walks the AST and gives every name an ID, so the interpreter doesn't look names up by string.
+3- **Analyze**: `analysis::SemanticalAnalysis` walks the AST and gives every name an ID, so the interpreter doesn't look names up by string.
 
 4- **Run**: `interp::Visitor` walks the AST and evaluates it.
 
-Visitors are used extensively. That is `LexicalAnalysis` and `Visitor` which is the interpreter.
+Visitors are used extensively. That is `SemanticalAnalysis` and `Visitor` which is the interpreter.
 
 A visitor is a class with an `operator()` for each AST node. You apply a visitor by calling `std::visit(*this, expr->variant())`.
 
@@ -101,7 +101,7 @@ Talk about the design in an issue first (see [Changing the Language](#changing-t
 
 3- **Parsing** (`Parser/Parser.hxx`): usually a new case in `prefix` (things that start an expression) or `infix` (things that come after one).
 
-4- **Analysis** (`Analysis/LexicalAnalysis.cxx`): an `operator()` for the node. If it declares names, this is where they get their IDs.
+4- **Analysis** (`Analysis/SemanticalAnalysis.cxx`): an `operator()` for the node. If it declares names, this is where they get their IDs.
 
 5- **Running** (`Interp/Interpreter.hxx`): an `operator()` for the node.
 

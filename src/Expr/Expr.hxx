@@ -1162,8 +1162,10 @@ struct Class : Expr {
     bool involvesName(const std::string_view sv) const override {
         return sv == stringify() or std::ranges::any_of(fields,
             [sv] (const auto& e) {
-                const auto& [_, __, expr] = e;
-                return expr->involvesName(sv);
+                const auto& [name, type, expr] = e;
+                return name.involvesName(sv)
+                    or type->text() == sv
+                    or expr->involvesName(sv);
             }
         );
     }
@@ -1211,7 +1213,7 @@ struct Union : Expr {
     }
 
     bool involvesName(const std::string_view name) const override {
-        const type::ExprType t{std::make_shared<expr::Name>(std::string{name}, util::SourceSpan{})};
+        const type::Expr t{std::make_shared<expr::Name>(std::string{name}, util::SourceSpan{})};
 
         for (const auto& type : types)
             if (type->involvesT(t)) return true;
@@ -1225,15 +1227,12 @@ struct Union : Expr {
 
 
 struct Enum : Expr {
-    struct Value {
-        std::string name;
-    };
-    struct Type {
+    struct Variant {
         std::string name;
         std::vector<type::TypePtr> types;
+        ssize_t ID = -1;
     };
 
-    using Variant = std::variant<Value, Type>;
 
     std::vector<Variant> variants;
     std::vector<std::tuple<Name, type::TypePtr, ExprPtr>> fields;
@@ -1247,26 +1246,23 @@ struct Enum : Expr {
     { }
 
 
-
-    static std::string stringifyVariant(const Variant& variant, const size_t indent = 0) {
-        if (std::holds_alternative<Value>(variant)) return get<Value>(variant).name;
-        const auto& type_variant = get<Type>(variant);
-
-        std::string s = type_variant.name + " {\n";
-        for (const std::string space(indent + 4, ' '); const auto& type : type_variant.types) {
-            s += space + type->text(indent + 4) + ",\n";
-        }
-
-        s.pop_back(); s.pop_back(); s.push_back('\n');
-
-        return s + std::string(indent, ' ') + '}';
-    }
-
     std::string stringify(const size_t indent = 0) const override {
         std::string s = "enum {\n";
 
+        const auto stringifyVariant = [] (const Variant& var, const size_t indent) {
+            std::string s = var.name + " {\n";
+            const std::string space(indent + 4, ' ');
+            for (std::string comma = "\n"; const auto& type : var.types) {
+                s += space + type->text(indent + 4);
+                s += comma;
+                comma = ",\n";
+            }
+            return s;
+        };
+
         const std::string space(indent + 4, ' ');
         for (const auto& variant : variants) {
+
             s += space + stringifyVariant(variant, indent + 4) + ",\n";
         }
         s.pop_back(); s.pop_back(); s.push_back('\n');
@@ -1301,8 +1297,9 @@ struct Enum : Expr {
     }
 
 
-    bool involvesName(const std::string_view ) const override {
-        return false;
+    bool involvesName(const std::string_view sv) const override {
+        return sv == stringify()
+            or std::ranges::any_of(variants, [sv] (const auto& var) { return var.name == sv; });
     }
 
 
@@ -2368,7 +2365,7 @@ struct Closure : Expr {
     std::vector<Param> params;
     std::vector<Param> pos_params;
     std::vector<Param> kw_params;
-    type::FuncType type;
+    type::Func type;
     std::optional<size_t> variadic_index;
 
     // invariant: these are the same length as the vecs above, respectively!
@@ -2394,7 +2391,8 @@ struct Closure : Expr {
     } envs;
 
     // whether it's a member function or not
-    std::optional<value::Object> self{};
+    using This = std::variant<value::Object, value::EnumObject>;
+    std::optional<This> self{};
 
     std::vector<interp::NameSpace*> spaces;
 
@@ -2402,7 +2400,7 @@ struct Closure : Expr {
         std::vector<Param> ps,
         std::vector<Param> pos,
         std::vector<Param> kw,
-        type::FuncType t,
+        type::Func t,
         std::optional<size_t> v_index,
         std::vector<ExprPtr> defaults,
         std::vector<ExprPtr> pos_defaults,
@@ -2453,7 +2451,7 @@ struct Closure : Expr {
 
     void captureOps(const Operators& ops) {
         for (const auto& [key, value] : ops) {
-            envs.env.op_env[key] = value;
+            envs.env.nonpre_op_env[key] = value;
         }
     }
 
@@ -2463,7 +2461,10 @@ struct Closure : Expr {
         }
     }
 
-    void captureThis(const value::Object& obj) { self = obj; }
+
+    // void captureThis(const value::Object& obj) { self = obj; }
+    // void captureThis(const value::EnumObject& obj) { self = obj }
+    void captureThis(const This& obj) { self = obj; }
 
 
     std::string stringify(const size_t indent = 0) const override {

@@ -35,19 +35,6 @@ struct ClassValue {
 };
 
 
-struct EnumVariant {
-    std::string name;
-    std::vector<type::TypePtr> types;
-
-    bool isCEnum() { return types.empty(); }
-};
-
-struct EnumObject {
-    std::string name;
-    std::shared_ptr<Elements> values;
-    std::shared_ptr<Members> members;
-};
-
 
 using  Pack  = std::shared_ptr<Elements>;
 using Object = std::pair<type::TypePtr, std::shared_ptr<Members>>;
@@ -73,6 +60,7 @@ using VariantType = std::variant<
     BuiltinFunction,
     type::TypePtr,
     Object,
+    EnumObject,
     expr::Node,
     Pack,
     List,

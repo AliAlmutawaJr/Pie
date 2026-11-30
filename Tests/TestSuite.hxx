@@ -8,7 +8,7 @@
 
 #include "../src/Lex/Lexer.hxx"
 #include "../src/Parser/Parser.hxx"
-#include "../src/Analysis/LexicalAnalysis.hxx"
+#include "../src/Analysis/SemanticalAnalysis.hxx"
 #include "../src/Interp/Interpreter.hxx"
 
 
@@ -79,7 +79,7 @@ struct Capture {
     if (v.empty()) return "";
     Parser p{std::move(v)};
     auto exprs = p.parse();
-    pie::analysis::LexicalAnalysis anal;
+    pie::analysis::SemanticalAnalysis anal;
     for (const auto& expr : exprs)
         std::visit(anal, expr->variant());
 

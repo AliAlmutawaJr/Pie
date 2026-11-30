@@ -52,6 +52,579 @@
 */
 
 
+TEST_CASE("Enum Construction and Types", "[Enum]") {
+    const auto prelude = std::string{R"PIE(
+Option = enum {
+    None,
+    Some { Any };
+
+    unwrapOr = (or_v) => match self {
+        {v}: Some => v;
+        _ => or_v;
+    };
+};
+
+E = enum { A, B { }, C { Int }, Pair { Int, String } };
+)PIE"};
+
+{
+    const auto src = R"PIE(
+e1: E = E.A();
+e2: E = E.B();
+e3: E = E.C(1);
+e4: E = E.Pair(1, "one");
+__builtin_print("ok");
+)PIE";
+
+    REQUIRE(pie::test::run((prelude + src).c_str()) == R"(ok)");
+}
+{
+    const auto src = R"PIE(
+r1: E.A = E.A();
+r2: E.B = E.B();
+r3: E.C = E.C(1);
+__builtin_print("ok");
+)PIE";
+
+    REQUIRE(pie::test::run((prelude + src).c_str()) == R"(ok)");
+}
+{
+    const auto src = R"PIE(
+x1: Type = E.A;
+x2: Type = E.B;
+x3: Type = E.C;
+__builtin_print("ok");
+)PIE";
+
+    REQUIRE(pie::test::run((prelude + src).c_str()) == R"(ok)");
+}
+{
+    const auto src = R"PIE(
+make = Option.Some;
+__builtin_print(make(3).unwrapOr(0));
+)PIE";
+
+    REQUIRE(pie::test::run((prelude + src).c_str()) == R"(3)");
+}
+{
+    const auto src = R"PIE(
+os = {Option.Some(1), Option.None()};
+__builtin_print(__builtin_get(os, 0).unwrapOr(9), __builtin_get(os, 1).unwrapOr(9));
+)PIE";
+
+    REQUIRE(pie::test::run((prelude + src).c_str()) == R"(1 9)");
+}
+{
+    const auto src = R"PIE(
+f = (o: Option) => o.unwrapOr(0);
+__builtin_print(f(Option.Some(4)), f(Option.None()));
+)PIE";
+
+    REQUIRE(pie::test::run((prelude + src).c_str()) == R"(4 0)");
+}
+}
+
+
+
+TEST_CASE("Enum Members", "[Enum]") {
+{
+    const auto src = R"PIE(
+E = enum { A, C { Int }; a = 1; };
+__builtin_print(E.A().a, E.C(5).a);
+)PIE";
+
+    REQUIRE(pie::test::run(src) == R"(1 1)");
+}
+{
+    const auto src = R"PIE(
+E = enum { C { Int }; again = () => self; };
+
+match E.C(7).again() {
+    {n}: E.C => __builtin_print("c", n);
+    _ => __builtin_print("lost");
+};
+)PIE";
+
+    REQUIRE(pie::test::run(src) == R"(c 7)");
+}
+}
+
+
+
+TEST_CASE("Enum Matching", "[Enum]") {
+    const auto prelude = std::string{R"PIE(
+E = enum { A, B { }, C { Int }, D { Int }, Pair { Int, String } };
+
+name = (e: E) => match e {
+    : E.A => "a";
+    : E.B => "b";
+    {n}: E.C => "c {n}";
+    {n}: E.D => "d {n}";
+    {n, s}: E.Pair => "pair {n} {s}";
+};
+)PIE"};
+
+{
+    const auto src = R"PIE(
+__builtin_print(name(E.A()), name(E.B()), name(E.C(1)), name(E.D(2)), name(E.Pair(3, "x")));
+)PIE";
+
+    REQUIRE(pie::test::run((prelude + src).c_str()) == R"(a b c 1 d 2 pair 3 x)");
+}
+{
+    const auto src = R"PIE(
+__builtin_print(name(E.D(1)));
+)PIE";
+
+    REQUIRE(pie::test::run((prelude + src).c_str()) == R"(d 1)");
+}
+{
+    const auto src = R"PIE(
+E = enum { B { } };
+
+match E.B() {
+    {}: E.B => __builtin_print("braces");
+    _ => __builtin_print("no");
+};
+)PIE";
+
+    REQUIRE(pie::test::run(src) == R"(braces)");
+}
+{
+    const auto src = R"PIE(
+E = enum { C { Int } };
+
+match {1} {
+    {v}: E.C => __builtin_print("variant");
+    _ => __builtin_print("list");
+};
+)PIE";
+
+    REQUIRE(pie::test::run(src) == R"(list)");
+}
+{
+    const auto src = R"PIE(
+E = enum { C { Int } };
+
+match E.C(1) {
+    {a, b}: E.C => __builtin_print("two");
+    _ => __builtin_print("other");
+};
+)PIE";
+
+    REQUIRE(pie::test::run(src) == R"(other)");
+}
+{
+    const auto src = R"PIE(
+E = enum { A };
+
+match E.A() {
+    _ => __builtin_print("first");
+    : E.A => __builtin_print("second");
+};
+)PIE";
+
+    REQUIRE(pie::test::run(src) == R"(first)");
+}
+{
+    const auto src = R"PIE(
+infix == = (a, b) => __builtin_eq(a, b);
+Option = enum { None, Some { Any } };
+
+check = (o) => match o {
+    {v}: Option.Some, v == 0 => "zero";
+    {v}: Option.Some => "some";
+    _ => "none";
+};
+__builtin_print(check(Option.Some(0)), check(Option.Some(5)), check(Option.None()));
+)PIE";
+
+    REQUIRE(pie::test::run(src) == R"(zero some none)");
+}
+}
+
+
+
+TEST_CASE("Nested and Recursive Enums", "[Enum]") {
+    const auto prelude = std::string{R"PIE(
+Option = enum {
+    None,
+    Some { Any };
+
+    unwrapOr = (or_v) => match self {
+        {v}: Some => v;
+        _ => or_v;
+    };
+};
+)PIE"};
+
+{
+    const auto src = R"PIE(
+__builtin_print(Option.Some(Option.Some(5)).unwrapOr(0).unwrapOr(0));
+)PIE";
+
+    REQUIRE(pie::test::run((prelude + src).c_str()) == R"(5)");
+}
+{
+    const auto src = R"PIE(
+inner = (o) => match o {
+    {{v}: Option.Some}: Option.Some => v;
+    _ => 0;
+};
+__builtin_print(inner(Option.Some(Option.Some(5))), inner(Option.Some(Option.None())), inner(Option.None()));
+)PIE";
+
+    REQUIRE(pie::test::run((prelude + src).c_str()) == R"(5 0 0)");
+}
+{
+    const auto src = R"PIE(
+infix + = (a, b) => __builtin_add(a, b);
+
+List = enum {
+    Nil,
+    Cons { Any, Any };
+
+    len = () => match self {
+        : Nil => 0;
+        {_, rest}: Cons => 1 + rest.len();
+    };
+};
+
+l = List.Cons(1, List.Cons(2, List.Cons(3, List.Nil())));
+__builtin_print(l.len(), List.Nil().len());
+)PIE";
+
+    REQUIRE(pie::test::run(src) == R"(3 0)");
+}
+}
+
+
+
+TEST_CASE("Enum Equality", "[Enum]") {
+{
+    const auto src = R"PIE(
+infix == = (a, b) => __builtin_eq(a, b);
+E = enum { A, C { Int } };
+
+__builtin_print(E.A() == E.A(), E.C(1) == E.C(1), E.C(1) == E.C(2));
+)PIE";
+
+    REQUIRE(pie::test::run(src) == R"(true true false)");
+}
+{
+    const auto src = R"PIE(
+infix == = (a, b) => __builtin_eq(a, b);
+E = enum { A, B { }, C { Int }, D { Int } };
+
+__builtin_print(E.A() == E.B(), E.C(1) == E.D(1));
+)PIE";
+
+    REQUIRE(pie::test::run(src) == R"(false false)");
+}
+{
+    const auto src = R"PIE(
+infix == = (a, b) => __builtin_eq(a, b);
+Option = enum { None, Some { Any } };
+
+__builtin_print(Option.Some(Option.None()) == Option.Some(Option.None()));
+)PIE";
+
+    REQUIRE(pie::test::run(src) == R"(true)");
+}
+}
+
+
+
+TEST_CASE("Structural Enums", "[Enum]") {
+{
+    const auto src = R"PIE(
+E1 = enum { A, B { Int } };
+E2 = enum { A, B { Int } };
+
+x: E1 = E2.B(3);
+match x {
+    {n}: E1.B => __builtin_print(n);
+    _ => __builtin_print("lost");
+};
+)PIE";
+
+    REQUIRE(pie::test::run(src) == R"(3)");
+}
+{
+    const auto src = R"PIE(
+E1 = enum { A; f = () => 1; };
+E2 = enum { A; f = () => 2; };
+
+x: E1 = E2.A();
+__builtin_print(x.f());
+)PIE";
+
+    REQUIRE(pie::test::run(src) == R"(2)");
+}
+{
+    const auto src = R"PIE(
+infix == = (a, b) => __builtin_eq(a, b);
+E1 = enum { A, B { Int }; f = () => 1; };
+E2 = enum { A, B { Int }; f = () => 1; };
+
+__builtin_print(E1.A() == E2.A(), E1.B(1) == E2.B(1));
+)PIE";
+
+    REQUIRE(pie::test::run(src) == R"(true true)");
+}
+{
+    const auto src = R"PIE(
+infix == = (a, b) => __builtin_eq(a, b);
+E1 = enum { A, B { Int }; f = () => 1; };
+E2 = enum { A, B { Int }; f = () => 2; };
+
+__builtin_print(E1.A() == E2.A(), E1.B(1) == E2.B(1));
+)PIE";
+
+    REQUIRE(pie::test::run(src) == R"(false false)");
+}
+{
+    const auto src = R"PIE(
+E1 = enum { A };
+E2 = enum { Other };
+
+x: E1 = E2.Other();
+)PIE";
+
+    REQUIRE_THROWS_AS(pie::test::run(src), pie::except::TypeMismatch);
+}
+}
+
+
+
+TEST_CASE("Generic Enums", "[Enum]") {
+{
+    const auto src = R"PIE(
+makeOption = (T: Type) => enum { None, Some { T } };
+IntOption = makeOption(Int);
+
+match IntOption.Some(1) {
+    {v}: IntOption.Some => __builtin_print(v);
+    _ => __builtin_print("none");
+};
+)PIE";
+
+    REQUIRE(pie::test::run(src) == R"(1)");
+}
+{
+    const auto src = R"PIE(
+makeOption = (T: Type) => enum { None, Some { T } };
+
+x: makeOption(Int) = makeOption(Int).Some(1);
+)PIE";
+
+    REQUIRE_NOTHROW(pie::test::run(src));
+}
+{
+    const auto src = R"PIE(
+makeOption = (T: Type) => enum { None, Some { T } };
+
+makeOption(Int).Some("x");
+)PIE";
+
+    REQUIRE_THROWS_AS(pie::test::run(src), pie::except::TypeMismatch);
+}
+}
+
+
+
+TEST_CASE("Enum Errors", "[Enum]") {
+{
+    const auto src = R"PIE(
+E = enum { A, C { Int } };
+r: E.A = E.C(1);
+)PIE";
+
+    REQUIRE_THROWS_AS(pie::test::run(src), pie::except::TypeMismatch);
+}
+{
+    const auto src = R"PIE(
+E = enum { A };
+f = (e: E) => 0;
+f(5);
+)PIE";
+
+    REQUIRE_THROWS_AS(pie::test::run(src), pie::except::TypeMismatch);
+}
+{
+    const auto src = R"PIE(
+E = enum { A, B };
+
+match E.B() {
+    : E.A => __builtin_print("a");
+};
+)PIE";
+
+    REQUIRE_THROWS(pie::test::run(src));
+}
+{
+    const auto src = R"PIE(
+E = enum { C { Int } };
+E.C();
+)PIE";
+
+    REQUIRE_THROWS(pie::test::run(src));
+}
+{
+    const auto src = R"PIE(
+E = enum { C { Int } };
+E.C(1, 2);
+)PIE";
+
+    REQUIRE_THROWS(pie::test::run(src));
+}
+{
+    const auto src = R"PIE(
+E = enum { C { Int } };
+E.C("x");
+)PIE";
+
+    REQUIRE_THROWS_AS(pie::test::run(src), pie::except::TypeMismatch);
+}
+{
+    const auto src = R"PIE(
+E = enum { C { Int }; a = 1; };
+E.C.a;
+)PIE";
+
+    REQUIRE_THROWS(pie::test::run(src));
+}
+{
+    const auto src = R"PIE(
+E = enum { C { }; a = 1; };
+E.C.a;
+)PIE";
+
+    REQUIRE_THROWS(pie::test::run(src));
+}
+{
+    const auto src = R"PIE(
+E = enum { C; a = 1; };
+E.C.a;
+)PIE";
+
+    REQUIRE_THROWS(pie::test::run(src));
+}
+}
+
+
+
+
+TEST_CASE("Enum Methods", "[Enum]") {
+    const auto prelude = std::string{R"PIE(
+infix / = (a, b) => __builtin_div(a, b);
+infix == = (a, b) => __builtin_eq(a, b);
+
+mixfix(keyword) : ? : else : =
+    (cond, `thn`, `els`) =>
+        __builtin_eval(
+            __builtin_conditional(cond, thn, els)
+        );
+
+Option = enum {
+    None,
+    Some { Any };
+
+    unwrapOr = (or_v) => match self {
+        {v}: Some => v;
+        _ => or_v;
+    };
+
+    unwrap = () => match self {
+        {v}: Some => v;
+        _ => __builtin_panic("Unchecked access!!");
+    };
+};
+
+
+div = (a, b) => b == 0 ? Option.None() else Option.Some(a / b);
+)PIE"};
+
+{
+    const auto src = R"PIE(
+x = div(1.0, 2).unwrap();
+__builtin_print(x);
+)PIE";
+
+    REQUIRE(pie::test::run((prelude + src).c_str()) == R"(0.500000)");
+}
+{
+    const auto src = R"PIE(
+x = div(1.0, 0).unwrapOr(0);
+__builtin_print(x);
+)PIE";
+
+    REQUIRE(pie::test::run((prelude + src).c_str()) == R"(0)");
+}
+{
+    const auto src = R"PIE(
+x = div(1.0, 0).unwrap();
+__builtin_print(x);
+)PIE";
+
+    REQUIRE_THROWS_AS(pie::test::run((prelude + src).c_str()), pie::except::Panic);
+}
+}
+
+
+
+TEST_CASE("Matchin Enums", "[Enum]") {
+    const auto prelude = std::string{R"PIE(
+infix / = (a, b) => __builtin_div(a, b);
+infix == = (a, b) => __builtin_eq(a, b);
+
+mixfix(keyword) : ? : else : =
+    (cond, `thn`, `els`) =>
+        __builtin_eval(
+            __builtin_conditional(cond, thn, els)
+        );
+
+Option = enum {
+    None,
+    Some { Any };
+
+    unwrapOr = (or_v) => match self {
+        {v}: Some => v;
+        _ => or_v;
+    };
+
+    unwrap = () => match self {
+        {v}: Some => v;
+        _ => __builtin_panic("Unchecked access!!");
+    };
+};
+
+
+div = (a, b) => b == 0 ? Option.None() else Option.Some(a / b);
+)PIE"};
+
+{
+    const auto src = R"PIE(
+match div(1.0, 2) {
+    : Option.None => __builtin_print("tried to divide by zero!!");
+    {v}: Option.Some => __builtin_print("some:", v);
+};
+)PIE";
+
+    REQUIRE(pie::test::run((prelude + src).c_str()) == R"(some: 0.500000)");
+}
+{
+    const auto src = R"PIE(
+match div(1.0, 0) {
+    : Option.None => __builtin_print("tried to divide by zero!!");
+    {v}: Option.Some => __builtin_print("some:", v);
+};
+)PIE";
+
+    REQUIRE(pie::test::run((prelude + src).c_str()) == R"(tried to divide by zero!!)");
+}
+}
+
 
 
 TEST_CASE("Matching Against Value Types", "[Match]") {
@@ -7162,8 +7735,8 @@ class { })");
 TEST_CASE("List Types", "[Type]") {
     auto Any  = pie::type::builtins::Any();
     auto Int  = pie::type::builtins::Int();
-    auto Int_list = std::make_shared<pie::type::ListType>(pie::type::builtins::Int());
-    auto Any_list = std::make_shared<pie::type::ListType>(pie::type::builtins::Any());
+    auto Int_list = std::make_shared<pie::type::List>(pie::type::builtins::Int());
+    auto Any_list = std::make_shared<pie::type::List>(pie::type::builtins::Any());
 
 
     REQUIRE_FALSE(*Int_list >  *Int);
@@ -7887,7 +8460,7 @@ a =  300)"
 TEST_CASE("Any vs Func", "[Type]") {
     auto Any  = pie::type::builtins::Any();
 
-    auto func = std::make_shared<pie::type::FuncType>( // functions taking 2 ints and returns an int
+    auto func = std::make_shared<pie::type::Func>( // functions taking 2 ints and returns an int
         std::vector{pie::type::builtins::Int(), pie::type::builtins::Int()},
         std::vector<pie::type::TypePtr>{},
         std::vector<pie::type::TypePtr>{},
@@ -7906,8 +8479,8 @@ TEST_CASE("Any vs Func", "[Type]") {
 TEST_CASE("Variadics", "[Type]") {
     auto Any  = pie::type::builtins::Any();
     auto Int  = pie::type::builtins::Int();
-    auto Int_var = std::make_shared<pie::type::VariadicType>(pie::type::builtins::Int());
-    auto Any_var = std::make_shared<pie::type::VariadicType>(pie::type::builtins::Any());
+    auto Int_var = std::make_shared<pie::type::Variadic>(pie::type::builtins::Int());
+    auto Any_var = std::make_shared<pie::type::Variadic>(pie::type::builtins::Any());
 
 
     REQUIRE(*Int_var >  *Int);

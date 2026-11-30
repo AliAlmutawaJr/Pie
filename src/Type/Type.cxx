@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <functional>
 #include <ranges>
 #include <variant>
 
@@ -13,11 +14,11 @@ namespace type {
 
 
     // * Any Expression * //
-    std::string ExprType::text(const size_t indent) const {
+    std::string Expr::text(const size_t indent) const {
         return t->stringify(indent);
     }
 
-    bool ExprType::involvesT(const Type& T) const {
+    bool Expr::involvesT(const Type& T) const {
         // if (auto expr_type = dynamic_cast<const ExprType*>(&T)) {
         //     return t->
         // }
@@ -25,7 +26,7 @@ namespace type {
         return T == *this or t->involvesName(T.text());
     }
 
-    bool ExprType::operator>(const Type& other) const {
+    bool Expr::operator>(const Type& other) const {
         if (shouldReassign(other)) return true;
         // if (not dynamic_cast<const ExprType   *>(&other)) return false;
 
@@ -34,7 +35,7 @@ namespace type {
         // return type == "Syntax" or (type == "Any" and other.text() != "Any");
     }
 
-    bool ExprType::operator>=(const Type& other) const {
+    bool Expr::operator>=(const Type& other) const {
         if (shouldReassign(other)) return true;
         if (const auto u = isUnion(other)) return acceptsEvery(*this, *u);
 
@@ -46,14 +47,14 @@ namespace type {
 
 
     // * Builtins * //
-    bool BuiltinType::operator>(const Type& other) const {
+    bool Builtin::operator>(const Type& other) const {
         if (shouldReassign(other)) return true;
 
         const auto type = text();
         return type == "Any" and other.text() != "Any";
     }
 
-    bool BuiltinType::operator>=(const Type& other) const {
+    bool Builtin::operator>=(const Type& other) const {
         if (shouldReassign(other)) return true;
         if (const auto u = isUnion(other)) return acceptsEvery(*this, *u);
 
@@ -78,28 +79,28 @@ namespace type {
 
 
     // * BuiltinFunction * //
-    bool BuiltinFunctionType::operator>(const Type& other) const {
+    bool BuiltinFunc::operator>(const Type& other) const {
         if (shouldReassign(other)) return true;
         return false;
     }
 
-    bool BuiltinFunctionType::operator>=(const Type& other) const {
+    bool BuiltinFunc::operator>=(const Type& other) const {
         if (shouldReassign(other)) return true;
         if (const auto u = isUnion(other)) return acceptsEvery(*this, *u);
-        return dynamic_cast<const BuiltinFunctionType*>(&other);
+        return dynamic_cast<const BuiltinFunc*>(&other);
     }
 
 
     // * Address * //
-    bool AddressType::operator>(const Type& other) const {
+    bool Pointer::operator>(const Type& other) const {
         if (shouldReassign(other)) return true;
         return false;
     }
 
-    bool AddressType::operator>=(const Type& other) const {
+    bool Pointer::operator>=(const Type& other) const {
         if (shouldReassign(other)) return true;
         if (const auto u = isUnion(other)) return acceptsEvery(*this, *u);
-        return dynamic_cast<const AddressType*>(&other);
+        return dynamic_cast<const Pointer*>(&other);
     }
 
 
@@ -129,9 +130,9 @@ namespace type {
 
 
     // * Concept Type * //
-    std::string ConceptType::text(const size_t indent) const { return stringify(*func, indent); }
+    std::string Concept::text(const size_t indent) const { return stringify(*func, indent); }
 
-    bool ConceptType::typeCheck(interp::Visitor* visitor, const value::Value& v, const TypePtr& other) const {
+    bool Concept::typeCheck(interp::Visitor* visitor, const value::Value& v, const TypePtr& other) const {
         const auto& f = get<expr::Closure>(*func);
         // interp::Visitor::ScopeGuard sg{visitor, interp::Visitor::EnvTag::FUNC, f.args_env, f.env};
         interp::Visitor::ScopeGuard sg{visitor, value::EnvTag::FUNC, f.envs.env.env};
@@ -154,7 +155,7 @@ namespace type {
     }
 
 
-    bool ConceptType::operator>=(const Type& other) const {
+    bool Concept::operator>=(const Type& other) const {
         if (shouldReassign(other)) return true;
         if (const auto u = isUnion(other)) return acceptsEvery(*this, *u);
 
@@ -163,7 +164,7 @@ namespace type {
 
 
     // * Class Type * //
-    std::string LiteralType::text(const size_t indent) const {
+    std::string Class::text(const size_t indent) const {
         std::string s;
 
         if (cls->blueprint->fields.empty())
@@ -188,18 +189,18 @@ namespace type {
     }
 
 
-    bool LiteralType::operator>(const Type& other) const {
+    bool Class::operator>(const Type& other) const {
         if (shouldReassign(other)) return true;
         return strictlyGreater(*this, other);
     }
 
 
-    bool LiteralType::operator>=(const Type& other) const {
+    bool Class::operator>=(const Type& other) const {
         if (shouldReassign(other)) return true;
         if (const auto u = isUnion(other)) return acceptsEvery(*this, *u);
         // if (not dynamic_cast<const LiteralType*>(&other)) return false;
 
-        if (const auto other_cls = dynamic_cast<const LiteralType*>(&other)) {
+        if (const auto other_cls = dynamic_cast<const Class*>(&other)) {
             if (text() == other.text()) return true;
 
             for (const auto& [name, type, _] : cls->blueprint->fields) {
@@ -224,7 +225,7 @@ namespace type {
 
 
     // * Union Type * //
-    std::string UnionType::text(const size_t indent) const {
+    std::string Union::text(const size_t indent) const {
         std::string s = "union {\n";
 
         const std::string space(indent + 4, ' ');
@@ -235,23 +236,23 @@ namespace type {
         return s + std::string(indent, ' ') + '}';
     }
 
-    bool UnionType::involvesT(const Type& T) const {
+    bool Union::involvesT(const Type& T) const {
         for (const auto& type : types)
             if (type->involvesT(T)) return true;
 
         return false;
     }
 
-    bool UnionType::typeCheck(interp::Visitor* visitor, const value::Value& v, const TypePtr& other) const {
+    bool Union::typeCheck(interp::Visitor* visitor, const value::Value& v, const TypePtr& other) const {
         return std::ranges::any_of(types, [visitor, &v, &other](const auto& type) { return type->typeCheck(visitor, v, other); });
     }
 
-    bool UnionType::operator> (const Type& other) const {
+    bool Union::operator> (const Type& other) const {
         if (shouldReassign(other)) return true;
         return strictlyGreater(*this, other);
     }
 
-    bool UnionType::operator>=(const Type& other) const {
+    bool Union::operator>=(const Type& other) const {
         if (shouldReassign(other)) return true;
 
         // union vs union: every member of the other union must be accepted by this one.
@@ -265,16 +266,94 @@ namespace type {
 
 
 
+    // // * Enum Value * //
+    // bool EnumValue::involvesT(const Type& T) const {
+    //     return false;
+    //     // return T.text() == name;
+    // }
+
+    // bool EnumValue::typeCheck(interp::Visitor*, const value::Value& v, const TypePtr&) const {
+    //     if (not std::holds_alternative<type::TypePtr>(v)) return false;
+
+    //     const auto *type = dynamic_cast<const EnumValue*>(get<type::TypePtr>(v).get());
+    //     return type and type->name == name;
+    // }
+
+    // bool EnumValue::operator> (const Type& other) const {
+    //     if (shouldReassign(other)) return true;
+    //     return strictlyGreater(*this, other);
+    // }
+
+    // bool EnumValue::operator>=(const Type& other) const {
+    //     if (shouldReassign(other)) return true;
+    //     return false;
+    // }
+
+
+
+    // * Enum Variant * //
+    std::string EnumVariant::text(const size_t indent) const {
+        if (types.empty()) return name + " { }";
+
+        std::string s = name + " {\n";
+
+        const std::string space(indent + 4, ' ');
+        for (std::string comma = "\n"; const auto& type : types) {
+            s += space + type->text(indent + 4);
+            s += comma;
+            comma = ",\n";
+        }
+
+        return s + std::string(indent, ' ') + '}';
+    }
+
+    bool EnumVariant::involvesT(const Type& T) const {
+        return std::ranges::any_of(types, [&T] (const auto& t) { return t->involvesT(T); });
+    }
+
+    bool EnumVariant::typeCheck(interp::Visitor *visitor, const value::Value& v, const TypePtr&) const {
+        if (not std::holds_alternative<value::EnumObject>(v)) return false;
+
+        const auto& obj = get<value::EnumObject>(v);
+        const auto& obj_type = isEnumVariant(obj.type);
+
+        return name == obj_type->name
+            and types.size() == obj.values->values.size()
+            and std::ranges::all_of(
+                std::views::zip(types, obj.values->values),
+                [visitor] (const auto& pair) {
+                    const auto& [type, value] = pair;
+                    return type->typeCheck(visitor, value, visitor->typeOf(value));
+                }
+            );
+            // todo: check the members structurally!
+    }
+
+    bool EnumVariant::operator> (const Type& other) const {
+        if (shouldReassign(other)) return true;
+        return strictlyGreater(*this, other);
+    }
+
+    bool EnumVariant::operator>=(const Type& other) const {
+        if (shouldReassign(other)) return true;
+        return false;
+    }
+
+
+
     // * Enum Type * //
     std::string Enum::text(const size_t indent) const {
         std::string s = "enum {\n";
 
         const std::string space(indent + 4, ' ');
         for (const auto& variant : variants) {
-            s += space + stringifyVariant(variant, indent + 4) + ",\n";
+            // s += space + stringifyVariant(variant, indent + 4) + ",\n";
+            s += space + variant.text(indent + 4) + ",\n";
         }
-        s.pop_back(); s.pop_back(); s.push_back('\n');
 
+        if (variants.size() and fields->fields.size()) {
+            s.pop_back(); s.pop_back(); s.push_back('\n');
+        }
 
 
         if (fields->fields.size()) {
@@ -283,7 +362,7 @@ namespace type {
             s.push_back('\n');
 
             for (const auto& [name, type, expr] : fields->fields) {
-                s += space + name.stringify() + ": ";
+                s += space + name.stringify(indent + 4) + ": ";
                 s += type::shouldReassign(type) ? "Any" : type->text(indent + 4);
                 s += " = " + expr->stringify(indent + 4) + ";\n";
             }
@@ -293,11 +372,33 @@ namespace type {
     }
 
     bool Enum::involvesT(const Type& T) const {
-        return false;
+        const auto check = [&T] (const auto& var) { return var.involvesT(T); };
+        return std::ranges::any_of(variants, check);
+
+
+        // for (const auto& variant : variants)
+        //     if (variant.involvesT(T)) return true;
+
+        // return false;
     }
 
-    bool Enum::typeCheck(interp::Visitor* visitor, const value::Value& v, const TypePtr& other) const {
-        return false;
+    bool Enum::typeCheck(interp::Visitor* v, const value::Value& value, const TypePtr& other) const {
+        const auto enum_type = isEnumVariant(other);
+        if (not enum_type) return false;
+
+
+        const auto& enum_value = get<value::EnumObject>(value);
+
+        const auto found = std::ranges::find(variants, enum_type->name, &EnumVariant::name);
+        if (found == variants.end()) return false;
+
+        if (enum_value.values->values.size() != found->types.size()) return false;
+
+        for (const auto& [value, type] : std::views::zip(enum_value.values->values, found->types)) {
+            if (not type->typeCheck(v, value, v->typeOf(value))) return false;
+        }
+
+        return true;
     }
 
     bool Enum::operator> (const Type& other) const {
@@ -314,7 +415,7 @@ namespace type {
 
 
     // * Tuple Type * //
-    std::string TupleType::text(const size_t indent) const {
+    std::string Tuple::text(const size_t indent) const {
         if (types.empty()) return "()";
 
         if (types.size() == 1) return "(" + types.front()->text() + ",)";
@@ -329,12 +430,12 @@ namespace type {
         return s + ')';
     }
 
-    bool TupleType::involvesT(const Type& T) const {
+    bool Tuple::involvesT(const Type& T) const {
         return std::ranges::any_of(types, [&T] (const auto& type) { return type->involvesT(T); });
     }
 
 
-    bool TupleType::typeCheck(interp::Visitor* v, const value::Value& val, [[maybe_unused]] const TypePtr& other) const {
+    bool Tuple::typeCheck(interp::Visitor* v, const value::Value& val, [[maybe_unused]] const TypePtr& other) const {
         if (not std::holds_alternative<value::Tuple>(val)) return false;
 
         const auto& vec = get<value::Tuple>(val).elts->values;
@@ -349,10 +450,10 @@ namespace type {
         // return *this >= *other;
     }
 
-    bool TupleType::operator>(const Type& other) const {
+    bool Tuple::operator>(const Type& other) const {
         if (shouldReassign(other)) return true;
         if (const auto u = isUnion(other)) return acceptsEvery(*this, *u);
-        const auto* other_tuple = dynamic_cast<const TupleType*>(&other);
+        const auto* other_tuple = dynamic_cast<const Tuple*>(&other);
         if (not other_tuple) return false;
 
         if (other_tuple->types.size() < types.size()) return false;
@@ -363,11 +464,11 @@ namespace type {
         return true;
     }
 
-    bool TupleType::operator>=(const Type& other) const {
+    bool Tuple::operator>=(const Type& other) const {
         if (shouldReassign(other)) return true;
         if (const auto u = isUnion(other)) return acceptsEvery(*this, *u);
 
-        const auto* other_tuple = dynamic_cast<const TupleType*>(&other);
+        const auto* other_tuple = dynamic_cast<const Tuple*>(&other);
         if (not other_tuple) return false;
 
         if (other_tuple->types.size() < types.size()) return false;
@@ -381,7 +482,7 @@ namespace type {
 
 
     // * Function Type * //
-    std::string FuncType::text(const size_t indent) const {
+    std::string Func::text(const size_t indent) const {
         const size_t walls = pos_params.empty() and kw_params.empty() ? 0 : params.empty() ? 1 : 2;
 
         std::string t;
@@ -407,7 +508,7 @@ namespace type {
     }
 
 
-    bool FuncType::involvesT(const Type& T) const {
+    bool Func::involvesT(const Type& T) const {
         for (const auto& type : pos_params) if (type->involvesT(T)) return true;
         for (const auto& type : params    ) if (type->involvesT(T)) return true;
         for (const auto& type : kw_params ) if (type->involvesT(T)) return true;
@@ -416,7 +517,7 @@ namespace type {
     }
 
 
-    bool FuncType::typeCheck(interp::Visitor*, const value::Value& value, const TypePtr& other) const {
+    bool Func::typeCheck(interp::Visitor*, const value::Value& value, const TypePtr& other) const {
         const auto* closure = std::get_if<expr::Closure>(&value);
         if (not closure) return *this >= *other;
 
@@ -463,16 +564,16 @@ namespace type {
     }
 
 
-    bool FuncType::operator>(const Type& other) const {
+    bool Func::operator>(const Type& other) const {
         if (shouldReassign(other)) return true;
         return strictlyGreater(*this, other);
     }
 
-    bool FuncType::operator>=(const Type& other) const {
+    bool Func::operator>=(const Type& other) const {
         if (shouldReassign(other)) return true;
         if (const auto u = isUnion(other)) return acceptsEvery(*this, *u);
 
-        const auto* that = dynamic_cast<const FuncType*>(&other);
+        const auto* that = dynamic_cast<const Func*>(&other);
         if (not that) return false;
 
 
@@ -504,18 +605,18 @@ namespace type {
 
 
     // * Variadic Type * //
-    std::string VariadicType::text(const size_t indent) const { return "..." + type->text(indent); }
+    std::string Variadic::text(const size_t indent) const { return "..." + type->text(indent); }
 
-    bool VariadicType::operator>(const Type& other) const {
-        if (auto that = dynamic_cast<const VariadicType*>(&other)) return *type > *that->type;
+    bool Variadic::operator>(const Type& other) const {
+        if (auto that = dynamic_cast<const Variadic*>(&other)) return *type > *that->type;
 
         // variadic type of a type is a superset of that type
         return *type == other or *type > other;
     }
 
-    bool VariadicType::operator>=(const Type& other) const {
+    bool Variadic::operator>=(const Type& other) const {
         if (const auto u = isUnion(other)) return acceptsEvery(*this, *u);
-        if (auto that = dynamic_cast<const VariadicType*>(&other)) return *type >= *that->type;
+        if (auto that = dynamic_cast<const Variadic*>(&other)) return *type >= *that->type;
 
         return *type >= other;
     }
@@ -523,10 +624,10 @@ namespace type {
 
 
     // * List Type * //
-    std::string ListType::text(const size_t indent) const { return '{' + type->text(indent) + '}'; }
+    std::string List::text(const size_t indent) const { return '{' + type->text(indent) + '}'; }
 
 
-    bool ListType::typeCheck(interp::Visitor *v, const value::Value& value, const TypePtr&) const {
+    bool List::typeCheck(interp::Visitor *v, const value::Value& value, const TypePtr&) const {
         if (not std::holds_alternative<value::List>(value)) return false;
 
         const auto& map = get<value::List>(value);
@@ -537,15 +638,15 @@ namespace type {
         return true;
     }
 
-    bool ListType::operator>(const Type& other) const {
-        if (auto that = dynamic_cast<const ListType*>(&other)) return *type > *that->type;
+    bool List::operator>(const Type& other) const {
+        if (auto that = dynamic_cast<const List*>(&other)) return *type > *that->type;
 
         return false;
     }
 
-    bool ListType::operator>=(const Type& other) const {
+    bool List::operator>=(const Type& other) const {
         if (const auto u = isUnion(other)) return acceptsEvery(*this, *u);
-        if (auto that = dynamic_cast<const ListType*>(&other)) return *type >= *that->type;
+        if (auto that = dynamic_cast<const List*>(&other)) return *type >= *that->type;
 
         return false;
     }
@@ -553,12 +654,12 @@ namespace type {
 
 
     // * Map Type * //
-    std::string MapType::text(const size_t indent) const {
+    std::string Map::text(const size_t indent) const {
         return '{' + key_type->text(indent + 4) + ": " + val_type->text(indent + 4) + '}';
     }
 
 
-    bool MapType::typeCheck(interp::Visitor *v, const value::Value& value, const TypePtr&) const {
+    bool Map::typeCheck(interp::Visitor *v, const value::Value& value, const TypePtr&) const {
         if (not std::holds_alternative<value::Map>(value)) return false;
 
         const auto& map = get<value::Map>(value);
@@ -574,16 +675,16 @@ namespace type {
         return true;
     }
 
-    bool MapType::operator>(const Type& other) const {
-        if (auto that = dynamic_cast<const MapType*>(&other))
+    bool Map::operator>(const Type& other) const {
+        if (auto that = dynamic_cast<const Map*>(&other))
             return *key_type > *that->key_type and *val_type > *that->val_type;
 
         return false;
     }
 
-    bool MapType::operator>=(const Type& other) const {
+    bool Map::operator>=(const Type& other) const {
         if (const auto u = isUnion(other)) return acceptsEvery(*this, *u);
-        if (auto that = dynamic_cast<const MapType*>(&other))
+        if (auto that = dynamic_cast<const Map*>(&other))
             return *key_type >= *that->key_type and *val_type >= *that->val_type;
 
         return false;

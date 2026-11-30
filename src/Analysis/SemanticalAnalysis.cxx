@@ -1,5 +1,7 @@
-#include "LexicalAnalysis.hxx"
+#include "SemanticalAnalysis.hxx"
 
+#include <algorithm>
+#include <functional>
 #include <optional>
 #include <source_location>
 #include <utility>
@@ -12,6 +14,7 @@
 #include "Diagnostic/Sources.hxx"
 #include "Expr/Expr.hxx"
 #include "../Builtins/Builtins.hxx"
+#include "Utils/Overload.hxx"
 
 
 // potential macro
@@ -33,7 +36,7 @@ std::string stringify(const std::vector<std::string>& spaces) {
     return s;
 }
 
-size_t LexicalAnalysis::next() noexcept {
+size_t SemanticalAnalysis::next() noexcept {
     auto index = variable_index++;
 
     // skip reserved IDs
@@ -45,7 +48,7 @@ size_t LexicalAnalysis::next() noexcept {
     return index;
 }
 
-LexicalAnalysis::LexicalAnalysis(const size_t v_index) :
+SemanticalAnalysis::SemanticalAnalysis(const size_t v_index) :
     variable_index{std::max(v_index, builtins::NAMES.size())}, constant_index{0}
 {
     env.push_back({{}, EnvTag::SCOPE});
@@ -57,7 +60,7 @@ LexicalAnalysis::LexicalAnalysis(const size_t v_index) :
 
 
 
-void LexicalAnalysis::operator()(expr::Num *n) {
+void SemanticalAnalysis::operator()(expr::Num *n) {
     auto str = n->stringify();
 
     // has it been re-assigned?
@@ -88,7 +91,7 @@ void LexicalAnalysis::operator()(expr::Num *n) {
 
 
 
-void LexicalAnalysis::operator()(expr::Bool *b) {
+void SemanticalAnalysis::operator()(expr::Bool *b) {
     auto str = b->stringify();
 
     if (auto id = findVariable(str)) {
@@ -111,7 +114,7 @@ void LexicalAnalysis::operator()(expr::Bool *b) {
 
 
 
-void LexicalAnalysis::operator()(expr::String *s) {
+void SemanticalAnalysis::operator()(expr::String *s) {
     auto str = s->stringify();
 
     if (auto id = findVariable(str)) {
@@ -134,7 +137,7 @@ void LexicalAnalysis::operator()(expr::String *s) {
 
 
 
-void LexicalAnalysis::operator()(expr::FString *s) {
+void SemanticalAnalysis::operator()(expr::FString *s) {
     auto str = s->stringify();
 
     if (auto id = findVariable(str)) {
@@ -160,7 +163,7 @@ void LexicalAnalysis::operator()(expr::FString *s) {
 
 
 
-void LexicalAnalysis::operator()(expr::Fix *f) {
+void SemanticalAnalysis::operator()(expr::Fix *f) {
     if (auto id = findVariable(f->stringify())) {
         f->var_ID = *id;
         if (*id != std::to_underlying(ReservedIDs::DYNAMIC)) return;
@@ -174,7 +177,7 @@ void LexicalAnalysis::operator()(expr::Fix *f) {
 
 
 
-void LexicalAnalysis::accessAssign(expr::Access *acc, expr::Assignment *ass) {
+void SemanticalAnalysis::accessAssign(expr::Access *acc, expr::Assignment *ass) {
     std::visit(*this, ass->rhs->variant());
 
     if (auto name = dynamic_cast<expr::Name*>(acc->var.get())) {
@@ -189,7 +192,7 @@ void LexicalAnalysis::accessAssign(expr::Access *acc, expr::Assignment *ass) {
 
 
 
-void LexicalAnalysis::spaceAccessAssign(expr::SpaceAccess *acc, expr::Assignment *ass) {
+void SemanticalAnalysis::spaceAccessAssign(expr::SpaceAccess *acc, expr::Assignment *ass) {
     const auto space = findSpace(acc->spaces, acc->global);
     if (not space) { // global access `::x`
         for (const auto& [name, id] : env.front().first.vars) {
@@ -211,7 +214,7 @@ void LexicalAnalysis::spaceAccessAssign(expr::SpaceAccess *acc, expr::Assignment
 
 
 
-void LexicalAnalysis::operator()(expr::Assignment *ass) {
+void SemanticalAnalysis::operator()(expr::Assignment *ass) {
     if (auto *acc = dynamic_cast<expr::Access*>(ass->lhs.get()))
         return accessAssign(acc, ass);
 
@@ -275,7 +278,7 @@ void LexicalAnalysis::operator()(expr::Assignment *ass) {
 
 
 
-void LexicalAnalysis::operator()(expr::InferredAssignment *inf) {
+void SemanticalAnalysis::operator()(expr::InferredAssignment *inf) {
     // Inferred Assignment always declares a new variable
 
     // allows for recursion
@@ -296,7 +299,7 @@ void LexicalAnalysis::operator()(expr::InferredAssignment *inf) {
 
 
 
-void LexicalAnalysis::checkPattern(expr::unpack::Pattern *pattern) {
+void SemanticalAnalysis::checkPattern(expr::unpack::Pattern *pattern) {
     // regular assignment could re-assign an exisiting variable,
     // or create a new one if it doesn't already exisit
 
@@ -350,7 +353,7 @@ void LexicalAnalysis::checkPattern(expr::unpack::Pattern *pattern) {
 
 // bad naming, but the implication of `inferred` is to ALWAYS introduce a new name
 // as oppose to assigning to an existing one
-void LexicalAnalysis::checkPattern(expr::unpack::Pattern *pattern, [[maybe_unused]] bool inferred) {
+void SemanticalAnalysis::checkPattern(expr::unpack::Pattern *pattern, [[maybe_unused]] bool inferred) {
     // Inferred Assignment always declares a new variable
 
     if (auto expr = dynamic_cast<expr::unpack::Expr*>(pattern)) {
@@ -405,7 +408,7 @@ void LexicalAnalysis::checkPattern(expr::unpack::Pattern *pattern, [[maybe_unuse
 
 
 
-void LexicalAnalysis::operator()(expr::InferredUnpackment *unpack) {
+void SemanticalAnalysis::operator()(expr::InferredUnpackment *unpack) {
     constexpr auto INFERRED = true;
 
     std::visit(*this, unpack->rhs->variant());
@@ -414,7 +417,7 @@ void LexicalAnalysis::operator()(expr::InferredUnpackment *unpack) {
 }
 
 
-void LexicalAnalysis::operator()(expr::Unpackment *unpack) {
+void SemanticalAnalysis::operator()(expr::Unpackment *unpack) {
     std::visit(*this, unpack->rhs->variant());
 
     if (const auto id = findVariable(unpack->type->text()))
@@ -427,7 +430,7 @@ void LexicalAnalysis::operator()(expr::Unpackment *unpack) {
 
 
 
-void LexicalAnalysis::operator()(expr::Name *name) {
+void SemanticalAnalysis::operator()(expr::Name *name) {
     if (const auto id = findVariable(name->name)) {
         name->var_ID = *id;
         return;
@@ -438,7 +441,7 @@ void LexicalAnalysis::operator()(expr::Name *name) {
 
 
 
-void LexicalAnalysis::operator()(expr::Block *b) {
+void SemanticalAnalysis::operator()(expr::Block *b) {
     if (auto id = findVariable(b->stringify())) {
         b->var_ID = *id;
         if (*id != std::to_underlying(ReservedIDs::DYNAMIC)) return;
@@ -452,7 +455,7 @@ void LexicalAnalysis::operator()(expr::Block *b) {
 
 
 
-void LexicalAnalysis::operator()(expr::Closure *c) {
+void SemanticalAnalysis::operator()(expr::Closure *c) {
     if (auto id = findVariable(c->stringify())) {
         c->var_ID = *id;
         if (*id != std::to_underlying(ReservedIDs::DYNAMIC)) return;
@@ -504,7 +507,7 @@ void LexicalAnalysis::operator()(expr::Closure *c) {
 
 
 
-void LexicalAnalysis::operator()(expr::Call *call) {
+void SemanticalAnalysis::operator()(expr::Call *call) {
     if (auto id = findVariable(call->stringify())) {
         call->var_ID = *id;
         if (*id != std::to_underlying(ReservedIDs::DYNAMIC)) return;
@@ -522,7 +525,7 @@ void LexicalAnalysis::operator()(expr::Call *call) {
 
 
 
-void LexicalAnalysis::operator()(expr::List *list) {
+void SemanticalAnalysis::operator()(expr::List *list) {
     // this should never be true
     // since assigning to a list is basically an unpackment
     if (auto id = findVariable(list->stringify())) {
@@ -536,7 +539,7 @@ void LexicalAnalysis::operator()(expr::List *list) {
 
 
 
-void LexicalAnalysis::operator()(expr::Map *map) {
+void SemanticalAnalysis::operator()(expr::Map *map) {
     if (auto id = findVariable(map->stringify())) {
         map->var_ID = *id;
         if (*id != std::to_underlying(ReservedIDs::DYNAMIC)) return;
@@ -548,7 +551,7 @@ void LexicalAnalysis::operator()(expr::Map *map) {
 
 
 
-void LexicalAnalysis::operator()(expr::Tuple *tuple) {
+void SemanticalAnalysis::operator()(expr::Tuple *tuple) {
     if (auto id = findVariable(tuple->stringify())) {
         tuple->var_ID = *id;
         if (*id != std::to_underlying(ReservedIDs::DYNAMIC)) return;
@@ -560,7 +563,7 @@ void LexicalAnalysis::operator()(expr::Tuple *tuple) {
 
 
 
-void LexicalAnalysis::operator()(expr::ListComp *comp) {
+void SemanticalAnalysis::operator()(expr::ListComp *comp) {
     if (auto id = findVariable(comp->stringify())) {
         comp->var_ID = *id;
         if (*id != std::to_underlying(ReservedIDs::DYNAMIC)) return;
@@ -586,7 +589,7 @@ void LexicalAnalysis::operator()(expr::ListComp *comp) {
 
 
 
-void LexicalAnalysis::operator()(expr::MapComp *comp) {
+void SemanticalAnalysis::operator()(expr::MapComp *comp) {
     if (auto id = findVariable(comp->stringify())) {
         comp->var_ID = *id;
         if (*id != std::to_underlying(ReservedIDs::DYNAMIC)) return;
@@ -622,7 +625,7 @@ void LexicalAnalysis::operator()(expr::MapComp *comp) {
 
 
 
-void LexicalAnalysis::operator()(expr::Expansion *e) {
+void SemanticalAnalysis::operator()(expr::Expansion *e) {
     if (auto id = findVariable(e->stringify())) {
         e->var_ID = *id;
         if (*id != std::to_underlying(ReservedIDs::DYNAMIC)) return;
@@ -633,7 +636,7 @@ void LexicalAnalysis::operator()(expr::Expansion *e) {
 
 
 
-void LexicalAnalysis::operator()(expr::UnaryFold *fold) {
+void SemanticalAnalysis::operator()(expr::UnaryFold *fold) {
     if (auto id = findVariable(fold->stringify())) {
         fold->var_ID = *id;
         if (*id != std::to_underlying(ReservedIDs::DYNAMIC)) return;
@@ -644,7 +647,7 @@ void LexicalAnalysis::operator()(expr::UnaryFold *fold) {
 
 
 
-void LexicalAnalysis::operator()(expr::SeparatedUnaryFold *fold) {
+void SemanticalAnalysis::operator()(expr::SeparatedUnaryFold *fold) {
     if (auto id = findVariable(fold->stringify())) {
         fold->var_ID = *id;
         if (*id != std::to_underlying(ReservedIDs::DYNAMIC)) return;
@@ -656,7 +659,7 @@ void LexicalAnalysis::operator()(expr::SeparatedUnaryFold *fold) {
 
 
 
-void LexicalAnalysis::operator()(expr::BinaryFold *fold) {
+void SemanticalAnalysis::operator()(expr::BinaryFold *fold) {
     if (auto id = findVariable(fold->stringify())) {
         fold->var_ID = *id;
         if (*id != std::to_underlying(ReservedIDs::DYNAMIC)) return;
@@ -670,7 +673,7 @@ void LexicalAnalysis::operator()(expr::BinaryFold *fold) {
 
 
 
-void LexicalAnalysis::operator()(expr::Class *cls) {
+void SemanticalAnalysis::operator()(expr::Class *cls) {
     if (auto id = findVariable(cls->stringify())) {
         cls->var_ID = *id;
         if (*id != std::to_underlying(ReservedIDs::DYNAMIC)) return;
@@ -693,7 +696,7 @@ void LexicalAnalysis::operator()(expr::Class *cls) {
 
 
 
-void LexicalAnalysis::operator()(expr::Union *onion) {
+void SemanticalAnalysis::operator()(expr::Union *onion) {
     if (auto id = findVariable(onion->stringify())) {
         onion->var_ID = *id;
         if (*id != std::to_underlying(ReservedIDs::DYNAMIC)) return;
@@ -710,48 +713,54 @@ void LexicalAnalysis::operator()(expr::Union *onion) {
 }
 
 
-void LexicalAnalysis::operator()(expr::Enum*) {
+void SemanticalAnalysis::operator()(expr::Enum *enumeration) {
+    if (auto id = findVariable(enumeration->stringify())) {
+        enumeration->var_ID = *id;
+        if (*id != std::to_underlying(ReservedIDs::DYNAMIC)) return;
+    }
 
+
+    ScopeGuard sg{this};
+
+    // const util::Overload visitor{
+    //     [this] (expr::Enum::Value& var) { var.ID = next(); },
+    //     [this] (expr::Enum::Type & var) {
+    //         var.ID = next();
+    //         for (const auto& type : var.types) visitType(type);
+    //     },
+    // };
+
+
+    for (auto& variant : enumeration->variants) {
+        variant.ID = next();
+        addVar(variant.name, variant.ID);
+    }
+
+    for (auto& variant : enumeration->variants) {
+
+        // choose one style and stick with it :/
+        // for (const auto& type : variant.types) visitType(type);
+        // std::ranges::for_each(variant.types, [this] (const auto& t) { return visitType(t); });
+        std::ranges::for_each(variant.types, std::bind_front(&SemanticalAnalysis::visitType, this));
+    }
+
+
+
+    addVar("self", next());
+    for (auto& [name, _, __] : enumeration->fields) {
+        name.var_ID = next();
+        addVar(name.name, name.var_ID);
+    }
+
+    for (const auto& [_, type, expr] : enumeration->fields) {
+        std::visit(*this, expr::Type{type}.variant());
+        std::visit(*this, expr->variant());
+    }
 }
 
 
 
-// void LexicalAnalysis::checkPattern(expr::unpack::Pattern& pat) {
-//     if (std::holds_alternative<expr::Match::Case::Pattern::Single>(pat.pattern)) {
-//         auto& pattern = get<expr::Match::Case::Pattern::Single>(pat.pattern);
-
-//         // if (not pattern.name.name.empty()) {
-//         //     pattern.name.ID = next();
-//         //     addVar(pattern.name.name, pattern.name.ID);
-//         // }
-
-//         constexpr auto INFERRED = true; // match cases ALWAYS introduce a new name
-//         checkPattern(pattern.structured_pattern.get(), INFERRED);
-
-//         if (pattern.type)
-//             std::visit(*this, expr::Type{pattern.type}.variant());
-
-//         if (pattern.value)
-//             std::visit(*this, pattern.value->variant());
-
-//         // if (not pattern.name.empty()) addVar(pattern.name);
-//     }
-//     else { // holds expr::Match::Case::Pattern::Structure
-//         auto& [name, patterns] = get<expr::Match::Case::Pattern::Structure>(pat.pattern);
-
-//         std::visit(*this, name->variant());
-
-//         // if (const auto id = findVariable(name.name); not id)
-//         //     util::error<except::NameLookup>("Name `" + name.name + "` not found!");
-//         // else name.ID = *id;
-
-//         for (const auto& pat : patterns) checkPattern(*pat);
-//     }
-// }
-
-
-
-void LexicalAnalysis::operator()(expr::Match *match) {
+void SemanticalAnalysis::operator()(expr::Match *match) {
     if (auto id = findVariable(match->stringify())) {
         match->var_ID = *id;
         if (*id != std::to_underlying(ReservedIDs::DYNAMIC)) return;
@@ -775,7 +784,7 @@ void LexicalAnalysis::operator()(expr::Match *match) {
 
 
 
-void LexicalAnalysis::operator()(expr::Loop *loop) {
+void SemanticalAnalysis::operator()(expr::Loop *loop) {
     if (auto id = findVariable(loop->stringify())) {
         loop->var_ID = *id;
         if (*id != std::to_underlying(ReservedIDs::DYNAMIC)) return;
@@ -801,7 +810,7 @@ void LexicalAnalysis::operator()(expr::Loop *loop) {
 
 
 
-void LexicalAnalysis::operator()(expr::Break *br) {
+void SemanticalAnalysis::operator()(expr::Break *br) {
     if (auto id = findVariable(br->stringify())) {
         br->var_ID = *id;
         if (*id != std::to_underlying(ReservedIDs::DYNAMIC)) return;
@@ -814,7 +823,7 @@ void LexicalAnalysis::operator()(expr::Break *br) {
 
 
 
-void LexicalAnalysis::operator()(expr::Continue *cont) {
+void SemanticalAnalysis::operator()(expr::Continue *cont) {
     if (auto id = findVariable(cont->stringify())) {
         cont->var_ID = *id;
         if (*id != std::to_underlying(ReservedIDs::DYNAMIC)) return;
@@ -827,7 +836,7 @@ void LexicalAnalysis::operator()(expr::Continue *cont) {
 
 
 
-void LexicalAnalysis::operator()(const expr::Access *acc) {
+void SemanticalAnalysis::operator()(const expr::Access *acc) {
     std::visit(*this, acc->var->variant());
 
     // if (auto id = findVariable(acc->var->stringify())) acc->var->ID = *id;
@@ -841,7 +850,7 @@ void LexicalAnalysis::operator()(const expr::Access *acc) {
 
 
 
-void LexicalAnalysis::operator()(expr::Cascade *cas) {
+void SemanticalAnalysis::operator()(expr::Cascade *cas) {
     if (auto id = findVariable(cas->stringify())) {
         cas->var_ID = *id;
         if (*id != std::to_underlying(ReservedIDs::DYNAMIC)) return;
@@ -855,7 +864,7 @@ void LexicalAnalysis::operator()(expr::Cascade *cas) {
 
 
 
-void LexicalAnalysis::operator()(expr::Import *import) {
+void SemanticalAnalysis::operator()(expr::Import *import) {
     if (auto id = findVariable(import->stringify())) {
         import->var_ID = *id;
         if (*id != std::to_underlying(ReservedIDs::DYNAMIC)) return;
@@ -876,7 +885,7 @@ void LexicalAnalysis::operator()(expr::Import *import) {
     auto exprs = p.parse();
 
     indeces.push_back(variable_index);
-    LexicalAnalysis v{variable_index};
+    SemanticalAnalysis v{variable_index};
 
     for (const auto& expr : exprs)
         std::visit(v, std::move(expr)->variant());
@@ -899,7 +908,7 @@ void LexicalAnalysis::operator()(expr::Import *import) {
 
 
 
-void LexicalAnalysis::operator()(expr::Namespace *n) {
+void SemanticalAnalysis::operator()(expr::Namespace *n) {
     if (auto id = findVariable(n->stringify())) {
         n->var_ID = *id;
         if (*id != std::to_underlying(ReservedIDs::DYNAMIC)) return;
@@ -924,7 +933,7 @@ void LexicalAnalysis::operator()(expr::Namespace *n) {
 
 
 
-void LexicalAnalysis::operator()(expr::UseFix *use) {
+void SemanticalAnalysis::operator()(expr::UseFix *use) {
     if (auto id = findVariable(use->stringify())) {
         use->var_ID = *id;
         if (*id != std::to_underlying(ReservedIDs::DYNAMIC)) return;
@@ -935,7 +944,7 @@ void LexicalAnalysis::operator()(expr::UseFix *use) {
 
 
 
-void LexicalAnalysis::operator()(expr::UseSpace *use) {
+void SemanticalAnalysis::operator()(expr::UseSpace *use) {
     if (auto id = findVariable(use->stringify())) {
         use->var_ID = *id;
         if (*id != std::to_underlying(ReservedIDs::DYNAMIC)) return;
@@ -978,7 +987,7 @@ void LexicalAnalysis::operator()(expr::UseSpace *use) {
 
 
 
-void LexicalAnalysis::operator()(expr::Use *use) {
+void SemanticalAnalysis::operator()(expr::Use *use) {
     if (auto id = findVariable(use->stringify())) {
         use->var_ID = *id;
         if (*id != std::to_underlying(ReservedIDs::DYNAMIC)) return;
@@ -1002,7 +1011,7 @@ void LexicalAnalysis::operator()(expr::Use *use) {
 
 
 
-void LexicalAnalysis::operator()(expr::SpaceAccess *acc) {
+void SemanticalAnalysis::operator()(expr::SpaceAccess *acc) {
     const auto space = findSpace(acc->spaces, acc->global);
 
 
@@ -1029,7 +1038,7 @@ void LexicalAnalysis::operator()(expr::SpaceAccess *acc) {
 
 
 
-void LexicalAnalysis::operator()(expr::Grouping *group) {
+void SemanticalAnalysis::operator()(expr::Grouping *group) {
     if (auto id = findVariable(group->stringify())) {
         group->var_ID = *id;
         if (*id != std::to_underlying(ReservedIDs::DYNAMIC)) return;
@@ -1040,7 +1049,7 @@ void LexicalAnalysis::operator()(expr::Grouping *group) {
 
 
 
-void LexicalAnalysis::operator()(expr::UnaryOp *up) {
+void SemanticalAnalysis::operator()(expr::UnaryOp *up) {
     if (auto id = findVariable(up->stringify())) {
         up->var_ID = *id;
         if (*id != std::to_underlying(ReservedIDs::DYNAMIC)) return;
@@ -1051,7 +1060,7 @@ void LexicalAnalysis::operator()(expr::UnaryOp *up) {
 
 
 
-void LexicalAnalysis::operator()(expr::BinOp *bp) {
+void SemanticalAnalysis::operator()(expr::BinOp *bp) {
     if (auto id = findVariable(bp->stringify())) {
         bp->var_ID = *id;
 
@@ -1064,7 +1073,7 @@ void LexicalAnalysis::operator()(expr::BinOp *bp) {
 
 
 
-void LexicalAnalysis::operator()(expr::PostOp   *pp) {
+void SemanticalAnalysis::operator()(expr::PostOp   *pp) {
     if (auto id = findVariable(pp->stringify())) {
         pp->var_ID = *id;
         if (*id != std::to_underlying(ReservedIDs::DYNAMIC)) return;
@@ -1075,7 +1084,7 @@ void LexicalAnalysis::operator()(expr::PostOp   *pp) {
 
 
 
-void LexicalAnalysis::operator()(expr::CircumOp *cp) {
+void SemanticalAnalysis::operator()(expr::CircumOp *cp) {
     if (auto id = findVariable(cp->stringify())) {
         cp->var_ID = *id;
         if (*id != std::to_underlying(ReservedIDs::DYNAMIC)) return;
@@ -1086,7 +1095,7 @@ void LexicalAnalysis::operator()(expr::CircumOp *cp) {
 
 
 
-void LexicalAnalysis::operator()(expr::OpCall *oc) {
+void SemanticalAnalysis::operator()(expr::OpCall *oc) {
     if (auto id = findVariable(oc->stringify())) {
         oc->var_ID = *id;
         if (*id != std::to_underlying(ReservedIDs::DYNAMIC)) return;
@@ -1098,7 +1107,7 @@ void LexicalAnalysis::operator()(expr::OpCall *oc) {
 
 
 
-void LexicalAnalysis::visitType(const type::TypePtr& type) {
+void SemanticalAnalysis::visitType(const type::TypePtr& type) {
     if (auto expr_type = type::isExpr(type)) {
         // leave em empty for now...
         if      ([[maybe_unused]] const auto n = dynamic_cast<const expr::Num*>(expr_type->t.get()));
@@ -1147,13 +1156,13 @@ void LexicalAnalysis::visitType(const type::TypePtr& type) {
 }
 
 
-void LexicalAnalysis::operator()(expr::Hole *hole) {
+void SemanticalAnalysis::operator()(expr::Hole *hole) {
     std::visit(*this, hole->expr->variant());
     hole->var_ID = hole->expr->var_ID;
 }
 
 
-void LexicalAnalysis::operator()(expr::Syntax *syn) {
+void SemanticalAnalysis::operator()(expr::Syntax *syn) {
     if (auto id = findVariable(syn->stringify())) {
         syn->var_ID = *id;
         if (*id != std::to_underlying(ReservedIDs::DYNAMIC)) return;
@@ -1167,7 +1176,7 @@ void LexicalAnalysis::operator()(expr::Syntax *syn) {
 
 
 
-void LexicalAnalysis::operator()(expr::Type *type) {
+void SemanticalAnalysis::operator()(expr::Type *type) {
     if (auto id = findVariable(type->stringify())) {
         type->var_ID = *id;
         type->type->ID = *id;
@@ -1179,7 +1188,7 @@ void LexicalAnalysis::operator()(expr::Type *type) {
 
 
 
-void LexicalAnalysis::addSpace(const std::string& name) {
+void SemanticalAnalysis::addSpace(const std::string& name) {
     std::shared_ptr<NameSpace> ns;
 
     if (env.back().second == EnvTag::SPACE) {
@@ -1206,7 +1215,7 @@ void LexicalAnalysis::addSpace(const std::string& name) {
 
 
 
-void LexicalAnalysis::popSpace() {
+void SemanticalAnalysis::popSpace() {
     // if (env[env.size() - 2].second == EnvTag::SPACE) {
     //     for (auto& [name, space] : env.back().first.spaces) {
 
@@ -1219,7 +1228,7 @@ void LexicalAnalysis::popSpace() {
 
 
 
-NameSpace* LexicalAnalysis::matchChain(const std::vector<std::string>& names, NameSpace *space) {
+NameSpace* SemanticalAnalysis::matchChain(const std::vector<std::string>& names, NameSpace *space) {
     if (names.empty()) return nullptr;
     if (names[0] != space->name) return nullptr;
 
@@ -1244,7 +1253,7 @@ NameSpace* LexicalAnalysis::matchChain(const std::vector<std::string>& names, Na
 
 
 // ideally, should be called findSpaces!
-NameSpace* LexicalAnalysis::findSpace(const std::vector<std::string>& names, const bool global_search_only, const std::source_location& loc) {
+NameSpace* SemanticalAnalysis::findSpace(const std::vector<std::string>& names, const bool global_search_only, const std::source_location& loc) {
     if (names.empty()) return nullptr;
 
     if (not global_search_only) {
@@ -1269,7 +1278,7 @@ NameSpace* LexicalAnalysis::findSpace(const std::vector<std::string>& names, con
 
 
 
-void LexicalAnalysis::addVar(std::string name, const size_t index) {
+void SemanticalAnalysis::addVar(std::string name, const size_t index) {
     env.back().first.vars[std::move(name)] = index;
 
     // if (space_dir.empty()) 
@@ -1281,7 +1290,7 @@ void LexicalAnalysis::addVar(std::string name, const size_t index) {
 
 
 
-std::optional<size_t> LexicalAnalysis::findVarInSpace(const std::string& name) const {
+std::optional<size_t> SemanticalAnalysis::findVarInSpace(const std::string& name) const {
 
     for (const auto space : std::views::reverse(current_space)) {
 
@@ -1300,7 +1309,7 @@ std::optional<size_t> LexicalAnalysis::findVarInSpace(const std::string& name) c
 
 
 
-void LexicalAnalysis::addNamespaces(
+void SemanticalAnalysis::addNamespaces(
     std::unordered_map<std::string, std::shared_ptr<NameSpace>>& spaces,
     const std::unordered_map<std::string, std::shared_ptr<NameSpace>>& new_spaces
 ) {
@@ -1335,7 +1344,7 @@ void LexicalAnalysis::addNamespaces(
 
 
 
-[[nodiscard]] std::optional<size_t> LexicalAnalysis::findVariable(const std::string& name) const {
+[[nodiscard]] std::optional<size_t> SemanticalAnalysis::findVariable(const std::string& name) const {
     if (inside_syntax) return std::to_underlying(ReservedIDs::DYNAMIC);
 
     if (name.empty()) return {}; // no reason to search
@@ -1356,14 +1365,14 @@ void LexicalAnalysis::addNamespaces(
 }
 
 
-[[nodiscard]] std::optional<size_t> LexicalAnalysis::findConstant(const std::string& str) const {
+[[nodiscard]] std::optional<size_t> SemanticalAnalysis::findConstant(const std::string& str) const {
     if (constants.contains(str)) return constants.at(str).first;
 
     return {};
 }
 
 
-[[nodiscard]] std::unordered_map<ssize_t, const value::Value> LexicalAnalysis::extractConstantMap() const {
+[[nodiscard]] std::unordered_map<ssize_t, const value::Value> SemanticalAnalysis::extractConstantMap() const {
     std::unordered_map<ssize_t, const value::Value> consts;
 
     for (const auto& [_, idXval] : constants) {
@@ -1375,13 +1384,13 @@ void LexicalAnalysis::addNamespaces(
 }
 
 
-void LexicalAnalysis::scope() {
+void SemanticalAnalysis::scope() {
     env.push_back({{}, EnvTag::SCOPE});
 }
 
 
 
-void LexicalAnalysis::scope(const std::shared_ptr<NameSpace>& space) {
+void SemanticalAnalysis::scope(const std::shared_ptr<NameSpace>& space) {
     env.push_back({{}, EnvTag::SPACE});
 
     env.back().first.spaces[space->name] = space;
@@ -1389,7 +1398,7 @@ void LexicalAnalysis::scope(const std::shared_ptr<NameSpace>& space) {
 
 
 
-void LexicalAnalysis::unscope() { env.pop_back(); }
+void SemanticalAnalysis::unscope() { env.pop_back(); }
 
 } // namespace analysis
 } // namespace pie

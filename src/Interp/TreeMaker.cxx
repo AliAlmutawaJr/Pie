@@ -23,7 +23,7 @@ namespace interp {
             fields->fields.emplace_back(name, type::builtins::Any(), std::make_shared<expr::Num>("0", util::SourceSpan{}));
         }
 
-        return std::make_shared<type::LiteralType>(std::make_shared<value::ClassValue>(std::move(fields)));
+        return std::make_shared<type::Class>(std::make_shared<value::ClassValue>(std::move(fields)));
     }
 
 

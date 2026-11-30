@@ -526,7 +526,7 @@ static constexpr auto functions = stdx::make_indexed_tuple<KeyFor>(
                     }
 
                     const auto type = that->typeOf(cont);
-                    [[maybe_unused]] const auto& list_type = dynamic_cast<const type::ListType&>(*type);
+                    [[maybe_unused]] const auto& list_type = dynamic_cast<const type::List&>(*type);
 
                     cont.elts->values.insert(std::next(cont.elts->values.begin(), size_t(ind)), value);
                     // cont.elts->values.insert(std::next(cont.elts->values.begin(), ind), that->typeCheck(value, list_type.type));
@@ -686,7 +686,7 @@ static constexpr auto functions = stdx::make_indexed_tuple<KeyFor>(
 
                 if constexpr (std::is_same_v<T, value::List>) {
                     const auto type = that->typeOf(cont);
-                    const auto& list_type = dynamic_cast<const type::ListType&>(*type);
+                    const auto& list_type = dynamic_cast<const type::List&>(*type);
 
                     if (at < 0 or size_t(at) >= cont.elts->values.size())
                         util::error("`set` accessing list '" + stringify(cont) + "' at index '" + at.str() + "' which is out of bounds!");
@@ -695,7 +695,7 @@ static constexpr auto functions = stdx::make_indexed_tuple<KeyFor>(
                 }
                 else if constexpr (std::is_same_v<T, value::Map>) {
                     const auto type = that->typeOf(cont);
-                    const auto& map_type = dynamic_cast<const type::MapType&>(*type);
+                    const auto& map_type = dynamic_cast<const type::Map&>(*type);
 
                     auto key = that->typeCheck(at, map_type.key_type);
                     return cont.items->map[key] = that->typeCheck(elt, map_type.val_type);

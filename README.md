@@ -170,7 +170,7 @@ If you're a windows dev and would like to contribute to Pie, writing a guide on 
 - [DerkT](https://github.com/DrkWithT)
 - [TheDevConnor](https://github.com/TheDevConnor)
 - [aesmail](https://github.com/aesmail)
-- [TheDevConnor](https://github.com/TheDevConnor)
+- [Brad Smith](https://github.com/brad0)
 - [Noah Altunian](https://github.com/naltun)
 
 

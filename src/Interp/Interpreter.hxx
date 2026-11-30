@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -37,7 +38,7 @@
 #include "../Diagnostic/Sources.hxx"
 #include "../Lex/Token.hxx"
 #include "../Lex/Lexer.hxx"
-#include "../Analysis/LexicalAnalysis.hxx"
+#include "../Analysis/SemanticalAnalysis.hxx"
 #include "../Builtins/Builtins.hxx"
 #include "../Expr/Expr.hxx"
 #include "../Parser/Parser.hxx"
@@ -90,7 +91,9 @@ class Visitor {
     std::vector<NameSpace*> current_space;
 
     // _this_ (or self) context
-    std::vector<value::Object> selves{};
+    // storing type info so I can whether it's an enum or not...
+    // std::vector<std::pair<type::TypePtr, value::Members*>> selves{};
+    std::vector<expr::Closure::This> selves{};
 
     std::vector<expr::ExprPtr> spliced_code;
 
@@ -127,7 +130,7 @@ public:
         for (const auto& [expr, env] : deferred[0] | std::views::reverse) {
             ScopeGuard sg{this, env->env};
             sg.addPrefixOps(env->prefix_op_env);
-            sg.addOps(env->op_env);
+            sg.addOps(env->nonpre_op_env);
             std::visit(*this, expr->variant());
         }
     }
@@ -171,7 +174,7 @@ private:
     bool opsContain(const std::string& op) const {
         // no need to reverse in this case
         for (const auto& e : env) {
-            if (e->op_env.contains(op)) return true;
+            if (e->nonpre_op_env.contains(op)) return true;
         }
 
         return false;
@@ -190,7 +193,7 @@ private:
 
     const std::shared_ptr<expr::Fix>& findOp(const std::string& op, const std::source_location& loc = std::source_location::current()) const {
         for (const auto& e : std::views::reverse(env)) {
-            if (e->op_env.contains(op)) return e->op_env.at(op);
+            if (e->nonpre_op_env.contains(op)) return e->nonpre_op_env.at(op);
         }
 
         // util::error("Operator `" + op + "` not found!");
@@ -272,8 +275,22 @@ public:
         if (selves.empty()) return {};
 
         for (const auto& self : std::views::reverse(selves)) {
-            for (const auto& [member, type, value] : self.second->members) {
-                if (member.name == name) return {{*value, type}};
+            if (std::holds_alternative<value::Object>(self)) {
+                for (const auto& [member, type, value] : get<value::Object>(self).second->members) {
+                    if (member.name == name) return {{*value, type}};
+                }
+            }
+            else {
+                const auto& obj = get<value::EnumObject>(self);
+                for (const auto& [member, type, value] : obj.members->members) {
+                    if (member.name == name) return {{*value, type}};
+                }
+
+
+                const auto *type = type::isEnumVariant(obj.type);
+                for (const auto& variant : type->siblings) {
+                    if (type::isEnumVariant(variant)->name == name) return {{variant, type::builtins::Type()}};
+                }
             }
         }
 
@@ -284,8 +301,22 @@ public:
         if (selves.empty()) return {};
 
         for (const auto& self : std::views::reverse(selves)) {
-            for (const auto& [member, type, value] : self.second->members) {
-                if (member.var_ID == ID) return {{*value, type}};
+            if (std::holds_alternative<value::Object>(self)) {
+                for (const auto& [member, type, value] : get<value::Object>(self).second->members) {
+                    if (member.var_ID == ID) return {{*value, type}};
+                }
+            }
+            else {
+                const auto& obj = get<value::EnumObject>(self);
+                for (const auto& [member, type, value] : obj.members->members) {
+                    if (member.var_ID == ID) return {{*value, type}};
+                }
+
+
+                const auto *type = type::isEnumVariant(obj.type);
+                for (const auto& variant : type->siblings) {
+                    if (variant->ID == ID) return {{variant, type::builtins::Type()}};
+                }
             }
         }
 
@@ -297,7 +328,13 @@ public:
         if (selves.empty()) util::error();
 
         for (const auto& self : std::views::reverse(selves)){
-            for (auto& [member, type, value] : self.second->members) {
+            const auto& members =
+                std::holds_alternative<value::Object>(self) ?
+                get<value::Object>(self).second->members
+                :
+                get<value::EnumObject>(self).members->members;
+
+            for (auto& [member, type, value] : members) {
                 if (member.name == name) {
                     *value = val;
                     return {val, type};
@@ -305,7 +342,8 @@ public:
             }
         }
 
-        util::error("Name '" + name + "' not found in object: " + stringify(selves.back()));
+        // util::error("Name '" + name + "' not found in object: " + stringify(selves.back()));
+        util::error();
     }
 
     // ValueType fetchRef(const expr::Name *n) {
@@ -358,7 +396,24 @@ public:
 
         if (const auto var = checkMemberInThisObject(n->name); var) return *var;
 
-        if (n->name == "self" and not selves.empty()) return {selves.back(), typeOf(selves.back())};
+        // TODO: FIX THIS!!
+        // should be fine!
+        if (n->name == "self" and not selves.empty()) {
+            if (std::holds_alternative<value::Object>(selves.back())) {
+                const auto& obj = get<value::Object>(selves.back());
+                return {
+                    obj,
+                    obj.first
+                };
+            }
+            else {
+                const auto& enum_obj = get<value::EnumObject>(selves.back());
+                return {
+                    enum_obj,
+                    enum_obj.type
+                };
+            }
+        }
 
 
         #ifdef PIE_DEBUG
@@ -462,6 +517,7 @@ public:
 
         if (const auto *cls = type::isClass(type)) {
             auto obj = get<value::Object>(value);
+            // copy so I don't erase original object members
             obj.second = std::make_shared<value::Members>(obj.second->members);
 
             std::erase_if(
@@ -557,8 +613,8 @@ public:
 
         value::Value ret = fold->left_to_right ? packlist->values.front() : packlist->values.back(); // [packlist->values.size() - 2];
         const auto values = fold->left_to_right?
-            packlist->values |                       std::views::drop(1) | /* std::views::as_rvalue | */ std::ranges::to<std::vector<value::Value>>():
-            packlist->values | std::views::reverse | std::views::drop(1) | /* std::views::as_rvalue | */ std::ranges::to<std::vector<value::Value>>();
+            packlist->values |                       std::views::drop(1) | /* std::views::as_rvalue | */ std::ranges::to<std::vector>():
+            packlist->values | std::views::reverse | std::views::drop(1) | /* std::views::as_rvalue | */ std::ranges::to<std::vector>();
 
         const auto& op = findOp(fold->op);
 
@@ -1015,7 +1071,7 @@ public:
 
 
     ValueType nameAssign(const expr::Assignment *ass, const expr::Name* name) {
-        if (name->var_ID == std::to_underlying(analysis::LexicalAnalysis::ReservedIDs::DYNAMIC))
+        if (name->var_ID == std::to_underlying(analysis::SemanticalAnalysis::ReservedIDs::DYNAMIC))
             return dynamicAssign(ass, name);
 
         type::TypePtr type = ass->type;
@@ -1234,9 +1290,9 @@ public:
         if (std::holds_alternative<expr::Closure>(value)) {
             auto& closure = get<expr::Closure>(value);
             // we verified types are compatible so this is fine..should be...I hope
-            if (const auto* t = dynamic_cast<type::FuncType*>(type.get()))
+            if (const auto* t = dynamic_cast<type::Func*>(type.get()))
                 narrowClosureType(closure, *t);
-            else if (const auto* t = dynamic_cast<type::BuiltinType*>(type.get()); t and t->text() != "Any")
+            else if (const auto* t = dynamic_cast<type::Builtin*>(type.get()); t and t->text() != "Any")
                     util::error();
         }
 
@@ -1271,6 +1327,18 @@ public:
 
             for (const auto& [_, type, value_ptr] : object.second->members) {
                 valuetypes.emplace_back(*value_ptr, type);
+            }
+        }
+        else if (std::holds_alternative<value::EnumObject>(value)) {
+            const auto& object = get<value::EnumObject>(value);
+
+            if (object.values->values.size() < at_least) {
+                if constexpr (TEST) return false;
+                else util::error("Unpacking more values than available: " + expr_str());
+            }
+
+            for (const auto& value : object.values->values) {
+                valuetypes.emplace_back(value, typeOf(value));
             }
         }
         else if (std::holds_alternative<value::List>(value)) {
@@ -1369,7 +1437,7 @@ public:
         else if (std::holds_alternative<value::Map>(value)) {
             const auto& map = get<value::Map>(value);
             auto type = typeOf(map);
-            auto map_type = dynamic_cast<type::MapType*>(type.get());
+            auto map_type = dynamic_cast<type::Map*>(type.get());
 
             if (map.items->map.size() < at_least)
                 util::error("Unpacking more elements than available: " + expr_str());
@@ -1510,9 +1578,8 @@ public:
                     if (type::isClass(type)) {
                         if (not (*type == *type_of_value)) return false;
                     }
-                    else {
-                        if (not type->typeCheck(this, valuetype.value, typeOf(valuetype.value))) return false;
-                    }
+                    else if (not type->typeCheck(this, valuetype.value, typeOf(valuetype.value)))
+                        return false;
                     // if (not (*type == *type_of_value)) return false;
                     // if (not (*type == *typeOf(valuetype.value))) return false;
                     // if (not (*type >= *typeOf(valuetype.value))) return false;
@@ -1594,7 +1661,7 @@ public:
 
 
         // supposedly I don't need to check if the expression is a name
-        // since LexicalAnalysis should've done it..i think :)
+        // since SemanticalAnalysis should've done it..i think :)
         if (auto expr_ptr = dynamic_cast<const Expr*>(pattern)) {
             constexpr auto INFERRED = true;
 
@@ -1649,7 +1716,7 @@ public:
                 | std::views::drop(leading_count)
                 | std::views::take(size - leading_count - trailing_count)
                 | std::views::transform([] (const auto& vt) { return vt.value; })
-                | std::ranges::to<std::vector<value::Value>>()
+                | std::ranges::to<std::vector>()
             );
             type::TypePtr type = typeOf(pack);
 
@@ -1888,7 +1955,7 @@ public:
         value::Env captured;
         for (const auto& e : env) {
             for (const auto& [key, value] : e->env) captured.env[key] = value;
-            for (const auto& [key, value] : e->op_env) captured.op_env[key] = value;
+            for (const auto& [key, value] : e->nonpre_op_env) captured.nonpre_op_env[key] = value;
             for (const auto& [key, value] : e->prefix_op_env) captured.prefix_op_env[key] = value;
         }
 
@@ -1899,7 +1966,7 @@ public:
 
         return {
             // getting lispy :sob: fuck this memory ass shit
-            std::make_shared<type::LiteralType>(
+            std::make_shared<type::Class>(
                 std::make_shared<value::ClassValue>(
                     std::make_shared<value::Fields>(
                         std::move(fields)
@@ -1946,77 +2013,83 @@ public:
         }
 
 
-        return {std::make_shared<type::UnionType>(std::move(types)), type::builtins::Type()};
+        return {std::make_shared<type::Union>(std::move(types)), type::builtins::Type()};
     }
 
 
 
-    ValueType operator()(const expr::Enum* enumeration) {
-        std::vector<type::Enum::Variant> variants;
-        variants.reserve(enumeration->variants.size());
+    ValueType operator()(const expr::Enum *enumeration) {
 
 
-        const auto visitor =  util::Overload{
-            [    ] (const expr::Enum::Value& var) static -> type::Enum::Variant { return type::Enum::EnumValue{var.name}; },
-            [this] (const expr::Enum::Type & var)        -> type::Enum::Variant {
-                return type::Enum::EnumType{
-                    var.name,
-                    var.types
-                    | std::views::transform([this] (const auto& t) { return validateType(t); })
-                    | std::ranges::to<std::vector>()
-                };
-            }
-        };
+        auto members = std::make_shared<value::Members>();
+        for (auto& [name, typ, expr] : enumeration->fields) {
+            type::TypePtr type = typ;
+            value::Value v;
 
 
-        std::ranges::transform(
-            enumeration->variants,
-            std::back_inserter(variants),
-            [&visitor] (const expr::Enum::Variant& var) {
-                return std::visit(visitor, var);
-            }
-        );
+            type = validateType(std::move(type));
 
+            v = std::visit(*this, expr->variant()).value;
+
+            typeCheck(v, type,
+                "In class member assignment '" +
+                name.stringify() + ": " + typ->text() + " = " + expr->stringify() +
+                ": Type mis-match! Expected: " + type->text() + ", got: " + typeOf(v)->text()
+            );
+
+            const auto value = std::make_shared<value::Value>(v);
+            addVar(name.name, name.var_ID, value, type);
+            members->members.push_back({name, type, value});
+        }
 
 
         value::Env captured;
         for (const auto& e : env) {
             for (const auto& [key, value] : e->env) captured.env[key] = value;
-            for (const auto& [key, value] : e->op_env) captured.op_env[key] = value;
+            for (const auto& [key, value] : e->nonpre_op_env) captured.nonpre_op_env[key] = value;
             for (const auto& [key, value] : e->prefix_op_env) captured.prefix_op_env[key] = value;
         }
+
+
+        std::vector<type::EnumVariant> variants;
+        variants.reserve(enumeration->variants.size());
+
+        std::ranges::transform(
+            enumeration->variants,
+            std::back_inserter(variants),
+            [this, enumeration, captured] (const expr::Enum::Variant& var) -> type::EnumVariant {
+                return {
+                    var.name,
+                    var.types
+                    | std::views::transform([this] (const auto& t) { return validateType(t); })
+                    | std::ranges::to<std::vector>(),
+                    std::make_shared<value::Fields>(enumeration->fields),
+                    {},
+                    captured,
+                    current_space
+                };
+            }
+        );
+
+        std::vector<type::TypePtr> siblings;
+        for (const auto& v : variants) siblings.push_back(std::make_shared<type::EnumVariant>(v));
+        for (auto& v : variants) v.siblings = siblings;
 
 
         return {
             std::make_shared<type::Enum>(
                 std::move(variants),
-                std::make_shared<value::Fields>(std::move(enumeration->fields)),
-                std::move(captured),
-                current_space
+                std::make_shared<value::Fields>(std::move(enumeration->fields))
             ),
             type::builtins::Type()
         };
-
-        // return {
-        //     // getting lispy :sob: fuck this memory ass shit
-        //     std::make_shared<type::LiteralType>(
-        //         std::make_shared<value::ClassValue>(
-        //             std::make_shared<value::Fields>(
-        //                 std::move(enumeration->fields)
-        //             ),
-        //             std::move(captured),
-        //             current_space
-        //         )
-        //     ),
-        //     type::builtins::Type()
-        // };
     }
 
 
 
     ValueType objectAccess(const value::Object& obj, const std::string& name) {
         const auto& found = std::ranges::find_if(obj.second->members, [&name] (const auto& member) { return get<0>(member).stringify() == name; });
-        if (found == obj.second->members.end()) util::error("Name '" + name + "' doesn't exist in object '" + /*acc->var->*/ stringify(obj) + '\'');
+        if (found == obj.second->members.end()) util::error("Name '" + name + "' doesn't exist in object: " + /*acc->var->*/ stringify(obj));
 
 
         const auto& type = get<type::TypePtr>(*found);
@@ -2031,7 +2104,25 @@ public:
     }
 
 
-    ValueType staticAccess(const type::LiteralType& cls, const std::string& name) {
+    ValueType enumObjectAccess(const value::EnumObject& obj, const std::string& name) {
+        const auto& found = std::ranges::find_if(obj.members->members, [&name] (const auto& member) { return get<0>(member).stringify() == name; });
+        if (found == obj.members->members.end()) util::error("Name '" + name + "' doesn't exist in enum object: " + stringify(obj));
+
+
+        const auto& type = get<type::TypePtr>(*found);
+        auto& value = *get<value::ValuePtr>(*found);
+
+        if (std::holds_alternative<expr::Closure>(value)) {
+            auto& closure = get<expr::Closure>(value);
+            closure.captureThis(obj);
+        }
+
+        return {value, type};
+    }
+
+
+
+    ValueType staticAccess(const type::Class& cls, const std::string& name) {
 
         const auto& found = std::ranges::find_if(
             cls.cls->blueprint->fields,
@@ -2044,7 +2135,7 @@ public:
 
         ScopeGuard sg{this, cls.cls->env.env};
         sg.addPrefixOps(cls.cls->env.prefix_op_env);
-        sg.addOps(cls.cls->env.op_env);
+        sg.addOps(cls.cls->env.nonpre_op_env);
         auto value = typeCheck(std::visit(*this, get<expr::ExprPtr>(*found)->variant()).value, type);
 
 
@@ -2054,6 +2145,25 @@ public:
         }
 
         return {value, type};
+    }
+
+
+    ValueType enumAccess(const type::Enum& enm, const std::string& name) {
+        const auto& found = std::ranges::find_if(
+            enm.variants,
+            [&name] (const auto& variant) {
+                return variant.name == name;
+            }
+        );
+
+        if (found == enm.variants.end()) util::error("Variant '" + name + "' doesn't exist in Enum `" + enm.text() + '`');
+
+
+        return {
+            std::make_shared<type::EnumVariant>(*found),
+            type::builtins::Type()
+        };
+        // const auto& enum_value = get<type::Enum::EnumValue>(*found);
     }
 
 
@@ -2109,19 +2219,27 @@ public:
         auto left = std::visit(*this, acc->var->variant()).value;
 
         if (std::holds_alternative<type::TypePtr>(left)) {
-            auto cls = dynamic_cast<type::LiteralType*>(get<type::TypePtr>(left).get());
+            const auto& type = get<type::TypePtr>(left);
+            if (auto cls = dynamic_cast<type::Class*>(type.get()))
+                return staticAccess(*cls, acc->name);
+            else if (auto enm = dynamic_cast<type::Enum*>(type.get()))
+                return enumAccess(*enm, acc->name);
 
-            if (not cls) util::error("Cannot access a non-object value: " + acc->stringify());
 
-            return staticAccess(*cls, acc->name);
+            util::error("Cannot access a non-object value: " + acc->stringify());
         }
 
         if (std::holds_alternative<value::Pack>(left)) return packAccess(get<value::Pack>(left), acc->name);
 
-        if (not std::holds_alternative<value::Object>(left))
-            util::error("Can't access a non-class type: " + acc->stringify());
+        if (std::holds_alternative<value::Object>(left))
+            return objectAccess(get<value::Object>(left), acc->name);
 
-        return objectAccess(get<value::Object>(left), acc->name);
+
+        if (std::holds_alternative<value::EnumObject>(left))
+            return enumObjectAccess(get<value::EnumObject>(left), acc->name);
+
+
+        util::error("Can't access a non-class type: " + acc->stringify());
     }
 
 
@@ -2251,7 +2369,7 @@ public:
         // then add the variables that resulted from that execution
         current_space.back()->members = std::move(env).back()->env;
         current_space.back()->prefix_op_env = std::move(env).back()->prefix_op_env;
-        current_space.back()->op_env = std::move(env).back()->op_env;
+        current_space.back()->op_env = std::move(env).back()->nonpre_op_env;
 
 
         return {std::move(value), std::move(type)};
@@ -2315,7 +2433,7 @@ public:
                 env.back()->prefix_op_env[name] = prefix_op;
             }
             for (const auto& [name, op] : ns->op_env) {
-                env.back()->op_env[name] = op;
+                env.back()->nonpre_op_env[name] = op;
             }
         }
 
@@ -2344,7 +2462,7 @@ public:
                         const auto *func = dynamic_cast<expr::Closure*>(prefix_op->funcs[0].get());
 
                         value = *func;
-                        type = std::make_shared<type::FuncType>(func->type);
+                        type = std::make_shared<type::Func>(func->type);
                     }
                 break;
 
@@ -2354,11 +2472,11 @@ public:
                         op->type() == INFIX and
                         (use->op_name.empty() or name == use->op_name)
                     ) {
-                        env.back()->op_env[name] = op;
+                        env.back()->nonpre_op_env[name] = op;
 
                         const auto *func = dynamic_cast<expr::Closure*>(op->funcs[0].get());
                         value = *func;
-                        type = std::make_shared<type::FuncType>(func->type);
+                        type = std::make_shared<type::Func>(func->type);
                     }
                 break;
 
@@ -2368,11 +2486,11 @@ public:
                         op->type() == SUFFIX and
                         (use->op_name.empty() or name == use->op_name)
                     ) {
-                        env.back()->op_env[name] = op;
+                        env.back()->nonpre_op_env[name] = op;
 
                         const auto *func = dynamic_cast<expr::Closure*>(op->funcs[0].get());
                         value = *func;
-                        type = std::make_shared<type::FuncType>(func->type);
+                        type = std::make_shared<type::Func>(func->type);
                     }
                 break;
 
@@ -2385,12 +2503,12 @@ public:
                         const auto exfix = dynamic_cast<const expr::Exfix*>(prefix_op.get());
 
                         env.back()->prefix_op_env[exfix->name ] = prefix_op;
-                        env.back()->op_env       [exfix->name2] = prefix_op;
+                        env.back()->nonpre_op_env       [exfix->name2] = prefix_op;
 
 
                         const auto *func = dynamic_cast<expr::Closure*>(prefix_op->funcs[0].get());
                         value = *func;
-                        type = std::make_shared<type::FuncType>(func->type);
+                        type = std::make_shared<type::Func>(func->type);
                     }
                 break;
 
@@ -2404,13 +2522,13 @@ public:
 
                         env.back()->prefix_op_env[mixfix->name] = prefix_op;
                         for (const auto& sub_name : mixfix->rest) {
-                            env.back()->op_env[sub_name] = prefix_op;
+                            env.back()->nonpre_op_env[sub_name] = prefix_op;
                         }
 
 
                         const auto *func = dynamic_cast<expr::Closure*>(prefix_op->funcs[0].get());
                         value = *func;
-                        type = std::make_shared<type::FuncType>(func->type);
+                        type = std::make_shared<type::Func>(func->type);
                     }
                 }
 
@@ -2423,13 +2541,13 @@ public:
 
                         env.back()->prefix_op_env[mixfix->name] = op;
                         for (const auto& sub_name : mixfix->rest) {
-                            env.back()->op_env[sub_name] = op;
+                            env.back()->nonpre_op_env[sub_name] = op;
                         }
 
 
                         const auto *func = dynamic_cast<expr::Closure*>(op->funcs[0].get());
                         value = *func;
-                        type = std::make_shared<type::FuncType>(func->type);
+                        type = std::make_shared<type::Func>(func->type);
                     }
                 }
                 break;
@@ -2441,17 +2559,17 @@ public:
 
                         const auto *func = dynamic_cast<expr::Closure*>(prefix_op->funcs[0].get());
                         value = *func;
-                        type = std::make_shared<type::FuncType>(func->type);
+                        type = std::make_shared<type::Func>(func->type);
                     }
                 }
 
                 for (const auto& [name, op] : ns->op_env) {
                     if (use->op_name.empty() or name == use->op_name) {
-                        env.back()->op_env[name] = op;
+                        env.back()->nonpre_op_env[name] = op;
 
                         const auto *func = dynamic_cast<expr::Closure*>(op->funcs[0].get());
                         value = *func;
-                        type = std::make_shared<type::FuncType>(func->type);
+                        type = std::make_shared<type::Func>(func->type);
                     }
                 }
                 break;
@@ -2566,7 +2684,7 @@ There are no mistakes with art.)";
             return index;
         }();
 
-        analysis::LexicalAnalysis ls{import_index};
+        analysis::SemanticalAnalysis ls{import_index};
 
         for (auto& expr : exprs)
             std::visit(ls, expr->variant());
@@ -2665,7 +2783,7 @@ There are no mistakes with art.)";
             // a plain name has to be bound.
             // a hole where a param is declared (`(\p) => ...`) never got an ID, so it's always looked up by name
             const value::Value value = [&] {
-                const auto id = hole->var_ID == -1 ? std::to_underlying(analysis::LexicalAnalysis::ReservedIDs::DYNAMIC) : hole->var_ID;
+                const auto id = hole->var_ID == -1 ? std::to_underlying(analysis::SemanticalAnalysis::ReservedIDs::DYNAMIC) : hole->var_ID;
                 if (const auto var = getVar(id, LAZY(name)); var) return var->value;
                 if (const auto var = dynamicLookup(name   ); var) return var->value;
 
@@ -2780,7 +2898,7 @@ There are no mistakes with art.)";
 
                         addVar(
                             "_",
-                            std::to_underlying(analysis::LexicalAnalysis::ReservedIDs::UNNAMED),
+                            std::to_underlying(analysis::SemanticalAnalysis::ReservedIDs::UNNAMED),
                             std::make_shared<value::Value>(loop_counter),
                             type::builtins::Int()
                         );
@@ -2826,7 +2944,7 @@ There are no mistakes with art.)";
 
                         addVar(
                             "_",
-                            std::to_underlying(analysis::LexicalAnalysis::ReservedIDs::UNNAMED),
+                            std::to_underlying(analysis::SemanticalAnalysis::ReservedIDs::UNNAMED),
                             std::make_shared<value::Value>(loop_counter),
                             type::builtins::Int()
                         );
@@ -2878,7 +2996,7 @@ There are no mistakes with art.)";
 
                         addVar(
                             "_",
-                            std::to_underlying(analysis::LexicalAnalysis::ReservedIDs::UNNAMED),
+                            std::to_underlying(analysis::SemanticalAnalysis::ReservedIDs::UNNAMED),
                             std::make_shared<value::Value>(elt),
                             list_type->type
                         );
@@ -2922,7 +3040,7 @@ There are no mistakes with art.)";
 
                         addVar(
                             "_",
-                            std::to_underlying(analysis::LexicalAnalysis::ReservedIDs::UNNAMED),
+                            std::to_underlying(analysis::SemanticalAnalysis::ReservedIDs::UNNAMED),
                             std::make_shared<value::Value>(elt),
                             type
                         );
@@ -2959,7 +3077,7 @@ There are no mistakes with art.)";
 
                         addVar(
                             "_",
-                            std::to_underlying(analysis::LexicalAnalysis::ReservedIDs::UNNAMED),
+                            std::to_underlying(analysis::SemanticalAnalysis::ReservedIDs::UNNAMED),
                             std::make_shared<value::Value>(elt),
                             type::builtins::String()
                         );
@@ -3004,7 +3122,7 @@ There are no mistakes with art.)";
 
                         addVar(
                             "_",
-                            std::to_underlying(analysis::LexicalAnalysis::ReservedIDs::UNNAMED),
+                            std::to_underlying(analysis::SemanticalAnalysis::ReservedIDs::UNNAMED),
                             std::make_shared<value::Value>(elt),
                             pack_type->type
                         );
@@ -3069,7 +3187,7 @@ There are no mistakes with art.)";
 
                             addVar(
                                 "_",
-                                std::to_underlying(analysis::LexicalAnalysis::ReservedIDs::UNNAMED),
+                                std::to_underlying(analysis::SemanticalAnalysis::ReservedIDs::UNNAMED),
                                 std::make_shared<value::Value>(std::move(elt)),
                                 std::move(type)
                             );
@@ -4061,6 +4179,7 @@ There are no mistakes with art.)";
             if (not call->named_args.empty()) util::error("");
 
             return {constructorCall(call, var), get<type::TypePtr>(var)};
+            // return {constructorCall(call, var), var};
         }
 
 
@@ -4137,7 +4256,7 @@ There are no mistakes with art.)";
                 if (std::holds_alternative<expr::Closure::RegularParam>(func.params[i])) {
                     const auto& param = get<expr::Closure::RegularParam>(func.params[i]);
 
-                    if (type->involvesT(type::ExprType{std::make_shared<expr::Name>(param.expr->stringify(), util::SourceSpan{})}))
+                    if (type->involvesT(type::Expr{std::make_shared<expr::Name>(param.expr->stringify(), util::SourceSpan{})}))
                         return true;
                 }
                 // else; // todo: handle unpackmeters
@@ -4147,7 +4266,7 @@ There are no mistakes with art.)";
             // for (const auto& [key, _] : func.args_env)
             for (const auto& [_, obj] : func.envs.env.env) {
                 const auto& [name, __, ___] = obj;
-                if (type->involvesT(type::ExprType{std::make_shared<expr::Name>(name.name, util::SourceSpan{})})) {
+                if (type->involvesT(type::Expr{std::make_shared<expr::Name>(name.name, util::SourceSpan{})})) {
                     return true;
                 }
             }
@@ -4253,7 +4372,7 @@ There are no mistakes with art.)";
                 if (std::holds_alternative<expr::Closure::RegularParam>(func.params[i])) {
                     const auto& param = get<expr::Closure::RegularParam>(func.params[i]);
 
-                    if (type->involvesT(type::ExprType{std::make_shared<expr::Name>(param.expr->stringify(), util::SourceSpan{})})) {
+                    if (type->involvesT(type::Expr{std::make_shared<expr::Name>(param.expr->stringify(), util::SourceSpan{})})) {
                         return true;
                     }
                 }
@@ -4264,7 +4383,7 @@ There are no mistakes with art.)";
             // for (const auto& [key, _] : func.args_env)
             for (const auto& [_, obj] : func.envs.env.env) {
                 const auto& [name, __, ___] = obj;
-                if (type->involvesT(type::ExprType{std::make_shared<expr::Name>(name.name, util::SourceSpan{})})) {
+                if (type->involvesT(type::Expr{std::make_shared<expr::Name>(name.name, util::SourceSpan{})})) {
                     return true;
                 }
             }
@@ -4467,7 +4586,7 @@ There are no mistakes with art.)";
 
 
 
-    static void narrowClosureType(expr::Closure& closure, const type::FuncType& declared) {
+    static void narrowClosureType(expr::Closure& closure, const type::Func& declared) {
         std::vector<type::TypePtr> positional = declared.pos_params;
         positional.insert(positional.end(), declared.params.begin(), declared.params.end());
  
@@ -4598,13 +4717,13 @@ There are no mistakes with art.)";
             if (std::holds_alternative<expr::Closure::RegularParam>(func.params[i])) {
                 const auto& param = get<expr::Closure::RegularParam>(func.params[i]);
 
-                if (type->involvesT(type::ExprType{std::make_shared<expr::Name>(param.expr->stringify(), util::SourceSpan{})}))
+                if (type->involvesT(type::Expr{std::make_shared<expr::Name>(param.expr->stringify(), util::SourceSpan{})}))
                     return true;
             }
             else { // unpackmeter: check every name the pattern binds, including inside packs
                 bool involved = false;
                 expr::unpack::forEachName(get<expr::unpack::PatternPtr>(func.params[i]).get(), [&] (const expr::ExprPtr& name) {
-                    if (type->involvesT(type::ExprType{std::make_shared<expr::Name>(name->stringify(), util::SourceSpan{})}))
+                    if (type->involvesT(type::Expr{std::make_shared<expr::Name>(name->stringify(), util::SourceSpan{})}))
                         involved = true;
                 });
 
@@ -4615,7 +4734,7 @@ There are no mistakes with art.)";
         // look in the arguments env (from a partially evaluated function that yielded this function)
         for (const auto& [_, obj] : func.envs.env.env) {
             const auto& [name, __, ___] = obj;
-            if (type->involvesT(type::ExprType{std::make_shared<expr::Name>(name.name, util::SourceSpan{})}))
+            if (type->involvesT(type::Expr{std::make_shared<expr::Name>(name.name, util::SourceSpan{})}))
                 return true;
         }
 
@@ -4807,7 +4926,6 @@ There are no mistakes with art.)";
             if (i == v) { // variadic call
 
                 value::Value value;
-
                 if (variadic_uses_default) {
                     value = checkArg(std::visit(*this, defaults[i - F]->variant()).value, type, param);
 
@@ -4974,7 +5092,7 @@ There are no mistakes with art.)";
             std::move(new_either),
             std::move(new_pos),
             std::move(new_kw),
-            type::FuncType{
+            type::Func{
                 std::move(new_either_types),
                 std::move(new_pos_types),
                 std::move(new_kw_types),
@@ -5009,7 +5127,7 @@ There are no mistakes with art.)";
         );
 
         closure.capture(args_env);
-        return {closure, std::make_shared<type::FuncType>(closure.type)};
+        return {closure, std::make_shared<type::Func>(closure.type)};
     }
 
 
@@ -5167,7 +5285,14 @@ There are no mistakes with art.)";
 
         bindNamedArgs(call, func, args_env);
         sg.addEnv(args_env); // so defaults can use named args
-        auto [pos_params, pos_variadic_index] = positionalParams(func.params, func.type.params, func.variadic_index, call->named_args, func.pos_params.size());
+        auto [pos_params, pos_variadic_index] = positionalParams(
+            func.params,
+            func.type.params,
+            func.variadic_index,
+            call->named_args,
+            func.pos_params.size()
+        );
+
         positionalCall(
             func,
             std::move(pos_params),
@@ -5234,7 +5359,7 @@ There are no mistakes with art.)";
             return
                 std::holds_alternative<expr::Closure::RegularParam>(p) and
                 type->involvesT(
-                    type::ExprType{
+                    type::Expr{
                         std::make_shared<expr::Name>(
                             get<expr::Closure::RegularParam>(p).expr->stringify(),
                             util::SourceSpan{}
@@ -5261,7 +5386,7 @@ There are no mistakes with art.)";
         sg.addEnv(args_env);
         sg.addEnv(func.envs.env.env);
         sg.addEnv(func.envs.passed_env.env);
-        sg.addOps(func.envs.env.op_env);
+        sg.addOps(func.envs.env.nonpre_op_env);
         sg.addPrefixOps(func.envs.env.prefix_op_env);
 
         value::Value ret;
@@ -5319,45 +5444,16 @@ There are no mistakes with art.)";
     }
 
 
-    value::Value handleNonClasses(const expr::Call *call, const type::TypePtr type) {
-        if (not call->args.empty()) util::error("Can't pass arguments to non-class types: " + call->stringify());
-        if (type::isFunction(type)) util::error("Can't default-construct a function type: " + call->stringify());
-
-        if (type::isBuiltin(type)) {
-            auto type_name = type->text();
-
-            if (type_name == "Bool"  ) return bool  {};
-            if (type_name == "Int"   ) return int   {};
-            if (type_name == "Double") return double{};
-            if (type_name == "String") return std::string{};
-
-            util::error("Can't default construct type '" + type_name + "': " + call->stringify());
-        }
-
-        if (type::isVariadic(type)) return value::makePack();
-        if (type::isList    (type)) return value::makeList();
-        if (type::isMap     (type)) return value::makeMap ();
-
-
-        if (auto onion = type::isUnion(type)) {
-            if (onion->types.empty()) util::error("Cannot default construct type 'Never', or 'union { }': " + call->stringify());
-
-            return constructorCall(call, onion->types[0]); // construct the first type in the union
-        }
-
-        util::error();
-    }
-
 
     void initializeRestOfMembers(
-        value::Object& obj,
+        std::vector<std::tuple<expr::Name, type::TypePtr, value::ValuePtr>>& members,
         const std::vector<std::tuple<pie::expr::Name, pie::type::TypePtr, pie::expr::ExprPtr>>& fields,
         const size_t starting_index
     ) {
         ScopeGuard sg{this};
         size_t index{};
         for (; index < starting_index; ++index) {
-            const auto& [name, type, value] = obj.second->members[index];
+            const auto& [name, type, value] = members[index];
 
             addVar(name.name, name.var_ID, value, type);
         }
@@ -5384,28 +5480,26 @@ There are no mistakes with art.)";
             // maybe not allowing the usage of previous members in the initializers of other members is the way? not sure
             const auto value = std::make_shared<value::Value>(v);
             addVar(name.name, name.var_ID, value, type);
-            obj.second->members.push_back({name, type, value});
+            members.push_back({name, type, value});
         }
-
-        // return members;
     }
 
 
-    value::Value constructorCall(const expr::Call *call, value::Value var) {
-        auto type = validateType(get<type::TypePtr>(var));
+
+    value::Value constructClass(const expr::Call *call, const type::TypePtr& type) {
+        auto *cls = dynamic_cast<const type::Class*>(type.get())->cls.get();
 
 
-        if (not type::isClass(type)) return handleNonClasses(call, std::move(type));
+        // if (call->args.size() > cls->blueprint->fields.size())
+        //     util::error("Too many arguments passed to constructor of class: " + stringify(type) + "\nin constructor call:\n" + call->stringify());
 
-        auto *cls = dynamic_cast<const type::LiteralType*>(type.get())->cls.get();
+        auto make_vec = [cls] {
+            std::vector<std::tuple<expr::Name, type::TypePtr, value::ValuePtr>> vec;
+            vec.reserve(cls->blueprint->fields.size());
+            return vec;
+        };
 
-        if (call->args.size() > cls->blueprint->fields.size())
-            util::error("Too many arguments passed to constructor of class: " + stringify(type) + "\nin constructor call:\n" + call->stringify());
-
-
-        value::Object obj{type, std::make_shared<value::Members>(
-            std::vector<std::tuple<expr::Name, type::TypePtr, value::ValuePtr>>() // reserve fields.size() elements
-        )};
+        value::Object obj{type, std::make_shared<value::Members>(make_vec())};
 
 
         auto old_spaces = std::move(current_space);
@@ -5419,11 +5513,14 @@ There are no mistakes with art.)";
         // I woulda used a range for-loop but I need `arg` to be a reference and `value` cannot be a regular ref
         // const auto& [arg, value] : std::views::zip(call->args, obj->members)
         ScopeGuard sg{this, cls->env.env};
-        sg.addOps(cls->env.op_env);
+        sg.addOps(cls->env.nonpre_op_env);
         sg.addPrefixOps(cls->env.prefix_op_env);
 
         size_t field_idx{};
         for (const auto& arg : call->args) {
+
+            if (field_idx >= cls->blueprint->fields.size())
+                    util::error("Too many arguments passed to constructor of class: " + stringify(type) + "\nin constructor call:\n" + call->stringify());
 
             if (const auto expand = dynamic_cast<const expr::Expansion*>(arg.get())) {
                 const value::Value pack = std::visit(*this, expand->pack->variant()).value;
@@ -5461,9 +5558,140 @@ There are no mistakes with art.)";
             }
         }
 
-        initializeRestOfMembers(obj, cls->blueprint->fields, field_idx);
 
+        initializeRestOfMembers(obj.second->members, cls->blueprint->fields, field_idx);
         return obj;
+    }
+
+
+    value::Value constructEnumVariant(const expr::Call *call, const type::TypePtr& type) {
+        auto *var = dynamic_cast<type::EnumVariant*>(type.get());
+
+        // if (call->args.size() > cls->blueprint->fields.size())
+        //     util::error("Too many arguments passed to constructor of class: " + stringify(type) + "\nin constructor call:\n" + call->stringify());
+
+        auto make_elts = [var] {
+            std::vector<value::Value> vec;
+            vec.reserve(var->types.size());
+            return vec;
+        };
+
+        auto make_members = [var] {
+            std::vector<std::tuple<expr::Name, type::TypePtr, value::ValuePtr>> vec;
+            vec.reserve(var->fields->fields.size());
+            return vec;
+        };
+
+
+        value::EnumObject obj{
+            type,
+            std::make_shared<value::Elements>(make_elts()),
+            std::make_shared<value::Members>(make_members()),
+        };
+
+
+        auto old_spaces = std::move(current_space);
+        current_space = std::move(var)->spaces;
+        util::Deferred d2{[this, &old_spaces, var] {
+            var->spaces = std::move(current_space);
+            current_space = std::move(old_spaces);
+        }};
+
+
+        // I woulda used a range for-loop but I need `arg` to be a reference and `value` cannot be a regular ref
+        // const auto& [arg, value] : std::views::zip(call->args, obj->members)
+        ScopeGuard sg{this, var->env.env};
+        sg.addOps(var->env.nonpre_op_env);
+        sg.addPrefixOps(var->env.prefix_op_env);
+
+        size_t type_idx{};
+        for (const auto& arg : call->args) {
+            if (type_idx >= var->types.size())
+                    util::error("Too many arguments passed to constructor of enum: " + stringify(type) + "\nin constructor call:\n" + call->stringify());
+
+
+            if (const auto expand = dynamic_cast<const expr::Expansion*>(arg.get())) {
+                const value::Value pack = std::visit(*this, expand->pack->variant()).value;
+
+                if (not std::holds_alternative<value::Pack>(pack))
+                    util::error("Expansion applied on a non-pack variable: " + arg->stringify());
+
+
+                for (const auto& v : get<value::Pack>(pack)->values) {
+                    auto& type = var->types[type_idx++];
+                    auto new_type = validateType(type);
+
+                    typeCheck(v, new_type,
+                        "Type mis-match in constructor of:\n" + stringify(new_type) +
+                        "\nMember `" + std::to_string(type_idx) +
+                        "` expected: " + new_type->text() + "\n"
+                        "but got: " + arg->stringify() + " which is " + typeOf(v)->text()
+                    );
+
+                    obj.values->values.push_back(std::move(v));
+                }
+            }
+            else {
+                const value::Value v = std::visit(*this, std::move(arg)->variant()).value;
+                auto& type = var->types[type_idx++];
+                auto new_type = validateType(type); // is this.....fine??
+
+                typeCheck(v, new_type,
+                    "Type mis-match in constructor of:\n" + stringify(new_type) +
+                    "\nMember `" + std::to_string(type_idx) +
+                    "` expected: " + new_type->text() + "\n"
+                    "but got: " + arg->stringify() + " which is " + typeOf(v)->text()
+                );
+
+                obj.values->values.push_back(std::move(v));
+            }
+        }
+
+        if (type_idx != var->types.size())
+            util::error("All variant's values must be initialized in enum constructor: " + call->stringify());
+
+
+        // even though this function was meant for class object,
+        // we can still use it to help construct the enum
+        initializeRestOfMembers(obj.members->members, var->fields->fields, 0);
+        return obj;
+    }
+
+
+    value::Value constructorCall(const expr::Call *call, value::Value var) {
+        auto type = validateType(get<type::TypePtr>(var));
+
+        if (type::isClass(type)) return constructClass(call, std::move(type));
+
+        if (auto enm = type::isEnumVariant(type)) return constructEnumVariant(call, std::move(type));
+
+        if (not call->args.empty()) util::error("Can't pass arguments to non-class types: " + call->stringify());
+        if (type::isFunction(type)) util::error("Can't default-construct a function type: " + call->stringify());
+
+        if (type::isBuiltin(type)) {
+            auto type_name = type->text();
+
+            if (type_name == "Bool"  ) return bool  {};
+            if (type_name == "Int"   ) return int   {};
+            if (type_name == "Double") return double{};
+            if (type_name == "String") return std::string{};
+
+            util::error("Can't default construct type '" + type_name + "': " + call->stringify());
+        }
+
+        if (type::isVariadic(type)) return value::makePack();
+        if (type::isList    (type)) return value::makeList();
+        if (type::isMap     (type)) return value::makeMap ();
+
+
+        if (auto onion = type::isUnion(type)) {
+            if (onion->types.empty()) util::error("Cannot default construct type 'Never', or 'union { }': " + call->stringify());
+
+            return constructorCall(call, onion->types[0]); // construct the first type in the union
+        }
+
+        // std::unreachable();
+        util::error();
     }
 
 
@@ -5494,7 +5722,7 @@ There are no mistakes with art.)";
 
                         if (
                             type->involvesT(
-                                type::ExprType{std::make_shared<expr::Name>(param.expr->stringify(), util::SourceSpan{})}
+                                type::Expr{std::make_shared<expr::Name>(param.expr->stringify(), util::SourceSpan{})}
                             )
                         ) {
                             found = true;
@@ -5508,7 +5736,7 @@ There are no mistakes with art.)";
                             [&type, &found] (const auto& expr) {
                                 if (
                                     type->involvesT(
-                                        type::ExprType{std::make_shared<expr::Name>(expr->stringify(), util::SourceSpan{})}
+                                        type::Expr{std::make_shared<expr::Name>(expr->stringify(), util::SourceSpan{})}
                                     )
                                 ) {
                                     found = true;
@@ -5549,7 +5777,7 @@ There are no mistakes with art.)";
             if (std::holds_alternative<expr::Closure::RegularParam>(p)) {
                 const auto& param = get<expr::Closure::RegularParam>(p);
 
-                if (type->involvesT(type::ExprType{std::make_shared<expr::Name>(param.expr->stringify(), util::SourceSpan{})}))
+                if (type->involvesT(type::Expr{std::make_shared<expr::Name>(param.expr->stringify(), util::SourceSpan{})}))
                     return true;
             }
             return false;
@@ -5568,7 +5796,7 @@ There are no mistakes with art.)";
 
         // capture all the operators now:
         for (const auto& e : env)
-            closure.captureOps(e->op_env);
+            closure.captureOps(e->nonpre_op_env);
 
         for (const auto& e : env)
             closure.capturePrefixOps(e->prefix_op_env);
@@ -5579,7 +5807,7 @@ There are no mistakes with art.)";
         // for (const auto& [e, _, __, ___] : env)
         //     closure.capture(e);
 
-        return {closure, std::make_shared<type::FuncType>(closure.type)};
+        return {closure, std::make_shared<type::Func>(closure.type)};
     }
 
 
@@ -5650,7 +5878,7 @@ There are no mistakes with art.)";
 
 
         const auto addOp = [&] (const std::string& name, const auto& fresh) {
-            auto& ops = env.back()->op_env;
+            auto& ops = env.back()->nonpre_op_env;
 
             if (ops.contains(name)) { // same scope: extend it
                 ops[name] = ops[name]->clone(); // may be shared, e.g. imported from a namespace
@@ -5714,7 +5942,7 @@ There are no mistakes with art.)";
             default:;
         }
 
-        return {*func, std::make_shared<type::FuncType>(func->type)};
+        return {*func, std::make_shared<type::Func>(func->type)};
     }
 
 
@@ -5788,7 +6016,7 @@ There are no mistakes with art.)";
                     }
                 )
             );
-            util::error<std::runtime_error>("");
+            util::error<except::Panic>("");
         }
 
         if (name == "id") {
@@ -5866,7 +6094,7 @@ There are no mistakes with art.)";
 
 
             //     auto expr = std::make_shared<expr::Name>(std::move(mangled_name));
-            //     expr->var_ID = std::to_underlying(analysis::LexicalAnalysis::ReservedIDs::DYNAMIC);
+            //     expr->var_ID = std::to_underlying(analysis::SemanticalAnalysis::ReservedIDs::DYNAMIC);
             //     fields.emplace_back(
             //         expr::Name{get<std::string>(std::move(name))},
             //         std::move(type),
@@ -5914,14 +6142,14 @@ There are no mistakes with art.)";
             Operators prefix_ops, ops;
             for (const auto& e : env) {
                 for (const auto& [op_name, op] : e->prefix_op_env) prefix_ops[op_name] = op;
-                for (const auto& [op_name, op] : e->op_env       ) ops       [op_name] = op;
+                for (const auto& [op_name, op] : e->nonpre_op_env       ) ops       [op_name] = op;
             }
 
             try {
                 Parser parser{lex::lex(get<std::string>(expanded[0]), true, "<text>"), ".", std::move(prefix_ops), std::move(ops)};
                 auto code = std::make_shared<expr::Syntax>(std::make_shared<expr::Block>(parser.parse()));
 
-                analysis::LexicalAnalysis anal;
+                analysis::SemanticalAnalysis anal;
                 std::visit(anal, code->variant());
                 spliced_code.push_back(code);   // keeps it alive: values can point into it
 
@@ -6768,7 +6996,7 @@ There are no mistakes with art.)";
         if (auto var = getVar(type->ID, [&type] { return type->text(); }); var) {
             if (auto t = typeOf(var->value); not type::isType(t)) {
                 if (type::isFunction(t))
-                    return std::make_shared<type::ConceptType>(std::make_shared<value::Value>(std::move(var)->value));
+                    return std::make_shared<type::Concept>(std::make_shared<value::Value>(std::move(var)->value));
 
                 return std::make_shared<type::ValueType>(std::make_shared<value::Value>(std::move(var)->value));
             }
@@ -6781,7 +7009,7 @@ There are no mistakes with art.)";
         if (type::isBuiltin(type)) return type;
 
 
-        if (const auto var_type = dynamic_cast<type::ExprType*>(type.get())) {
+        if (const auto var_type = dynamic_cast<type::Expr*>(type.get())) {
             // if (type::isBuiltin(type)) return type;
             value::Value value = std::visit(*this, var_type->t->variant()).value; // evaluate type expression
 
@@ -6794,7 +7022,15 @@ There are no mistakes with art.)";
             );
         }
 
-        else if (type::isClass(type) or type::isUnion(type)) return type;
+        else if (type::isClass(type) or type::isUnion(type) or type::isEnum(type) or type::isEnumVariant(type)) {
+            return type;
+        }
+
+        // else if (const auto *onion = type::isUnion(type)) {
+        //     return std::make_shared<type::Union>(
+        //         onion->types | std::views::transform(std::bind_front(&Visitor::validateType, this)) | std::ranges::to<std::vector>()
+        //     );
+        // }
 
         else if (const auto *func_type = type::isFunction(type)) {
             std::vector<type::TypePtr> pos_params;
@@ -6805,7 +7041,7 @@ There are no mistakes with art.)";
             for (auto& param : func_type->params    ) params    .push_back(validateType(param));
             for (auto& param : func_type->kw_params ) kw_params .push_back(validateType(param));
 
-            return std::make_shared<type::FuncType>(
+            return std::make_shared<type::Func>(
                 std::move(params),
                 std::move(pos_params),
                 std::move(kw_params),
@@ -6814,13 +7050,13 @@ There are no mistakes with art.)";
             );
         }
         else if (const auto *variadic_type = type::isVariadic(type)) {
-            return std::make_shared<type::VariadicType>(validateType(std::move(variadic_type)->type));
+            return std::make_shared<type::Variadic>(validateType(std::move(variadic_type)->type));
         }
         else if (const auto *list_type = type::isList(type)) {
-            return std::make_shared<type::ListType>(validateType(list_type->type));
+            return std::make_shared<type::List>(validateType(list_type->type));
         }
         else if (const auto *map_type = type::isMap(type)) {
-            return std::make_shared<type::MapType>(validateType(map_type->key_type), validateType(map_type->val_type));
+            return std::make_shared<type::Map>(validateType(map_type->key_type), validateType(map_type->val_type));
         }
         else if (const auto* tuple_type = type::isTuple(type)) {
             std::vector<type::TypePtr> types;
@@ -6844,7 +7080,7 @@ There are no mistakes with art.)";
 
         if (auto t = typeOf(value); not type::isType(t)) {
             if (type::isFunction(t))
-                return std::make_shared<type::ConceptType>(std::make_shared<value::Value>(value));
+                return std::make_shared<type::Concept>(std::make_shared<value::Value>(value));
 
             return std::make_shared<type::ValueType>(std::make_shared<value::Value>(value));
         }
@@ -6867,7 +7103,7 @@ There are no mistakes with art.)";
 
         if (std::holds_alternative<expr::Closure>(value)) {
             // just copy everything
-            return std::make_shared<type::FuncType>(get<expr::Closure>(value).type);
+            return std::make_shared<type::Func>(get<expr::Closure>(value).type);
         }
 
         if (std::holds_alternative<value::BuiltinFunction>(value)) {
@@ -6875,11 +7111,15 @@ There are no mistakes with art.)";
         }
 
         if (std::holds_alternative<value::Object>(value)) {
-            return std::make_shared<type::LiteralType>(
+            return std::make_shared<type::Class>(
                 std::make_shared<value::ClassValue>(
-                    *dynamic_cast<const type::LiteralType*>(get<value::Object>(value).first.get())->cls
+                    *dynamic_cast<const type::Class*>(get<value::Object>(value).first.get())->cls
                 )
             );
+        }
+
+        if (std::holds_alternative<value::EnumObject>(value)) {
+            return get<value::EnumObject>(value).type;
         }
 
         if (std::holds_alternative<value::Pack>(value)) {
@@ -6893,7 +7133,7 @@ There are no mistakes with art.)";
             );
 
 
-            if (values.empty()) return std::make_shared<type::VariadicType>(type::builtins::_());
+            if (values.empty()) return std::make_shared<type::Variadic>(type::builtins::_());
 
             const bool same = std::ranges::all_of(values, [tp = values[0]] (const auto& t) { return *t == *tp; });
 
@@ -6948,7 +7188,7 @@ There are no mistakes with art.)";
             );
             // checking this here instead of wasting time checking the values too
             // if (keys.empty()) return std::make_shared<type::MapType>(type::builtins::_(), type::builtins::_());
-            if (keys.empty()) return std::make_shared<type::MapType>(type::builtins::Any(), type::builtins::Any());
+            if (keys.empty()) return std::make_shared<type::Map>(type::builtins::Any(), type::builtins::Any());
 
             auto values = std::ranges::fold_left(
                 get<value::Map>(value).items->map,
@@ -6966,7 +7206,7 @@ There are no mistakes with art.)";
             const bool same_val = std::ranges::all_of(values, [tp = values[0]] (const auto& t) { return *t== *tp; });
 
             if (same_key and same_val)
-                return std::make_shared<type::MapType>(std::move(keys)[0], std::move(values)[0]);
+                return std::make_shared<type::Map>(std::move(keys)[0], std::move(values)[0]);
                 // return type::MapOf(std::move(keys)[0], std::move(values)[0]);
 
             if (same_key)
@@ -7045,7 +7285,7 @@ There are no mistakes with art.)";
 
         void addOps(const Operators& ops) {
             for (const auto& [name, op] : ops)
-                v->env.back()->op_env[name] = op->clone();
+                v->env.back()->nonpre_op_env[name] = op->clone();
         }
 
         void addPrefixOps(const Operators& ops) {
@@ -7083,7 +7323,7 @@ There are no mistakes with art.)";
         for (auto& [expr, env] : deferred.back() | std::views::reverse) {
             ScopeGuard sg{this, env->env};
             sg.addPrefixOps(env->prefix_op_env);
-            sg.addOps(env->op_env);
+            sg.addOps(env->nonpre_op_env);
 
             std::visit(*this, expr->variant());
         }
@@ -7188,48 +7428,13 @@ There are no mistakes with art.)";
 
         return {};
     }
-    
 
-
-    // std::optional<ValueType> getVar(const ssize_t id, auto name) const {
-    //     if (id == -1) return {};
-
-    //     if (id == std::to_underlying(analysis::LexicalAnalysis::ReservedIDs::DYNAMIC))
-    //         return dynamicLookup(name());
-
-    //     // for (const auto& e : std::views::reverse(env)) {
-    //     //     if (e->env.contains(id)) {
-    //     //         const auto& [_, value_ptr, type_ptr] = e->env.at(id);
-    //     //         return {{*value_ptr, type_ptr}};
-    //     //     }
-    //     // }
-
-    //     if (const auto var = localLookup(id); var) return var;
-
-
-    //     if (const auto var = checkMemberInThisObject(id); var) return *var;
-
-
-    //     for (const auto& ns : std::views::reverse(current_space)) {
-    //         if (ns->members.contains(id)) {
-    //             const auto& [_, value_ptr, type_ptr] = ns->members.at(id);
-    //             return {{*value_ptr, type_ptr}};
-    //         }
-    //     }
-
-    //     // if (env.contains(ID)) {
-    //     //     const auto& [_, value, type] = env.at(ID);
-    //     //     return {{*value, type}};
-    //     // }
-
-    //     return {};
-    // }
 
 
     std::optional<ValueType> getVar(const ssize_t id, auto name) const {
         if (id == -1) return {};
 
-        if (id == std::to_underlying(analysis::LexicalAnalysis::ReservedIDs::DYNAMIC))
+        if (id == std::to_underlying(analysis::SemanticalAnalysis::ReservedIDs::DYNAMIC))
             return dynamicLookup(name());
 
         if (const auto var = localLookup(id); var) return var;
@@ -7344,8 +7549,8 @@ There are no mistakes with art.)";
         auto nextID = [ID = ID] mutable {
             auto index = ID++;
             // skip reserved IDs
-            if (index == std::to_underlying(analysis::LexicalAnalysis::ReservedIDs::UNNAMED)) {
-                index += analysis::LexicalAnalysis::RESERVED_IDS_SIZE;
+            if (index == std::to_underlying(analysis::SemanticalAnalysis::ReservedIDs::UNNAMED)) {
+                index += analysis::SemanticalAnalysis::RESERVED_IDS_SIZE;
                 ID = index + 1;
             }
 

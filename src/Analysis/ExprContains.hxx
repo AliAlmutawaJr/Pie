@@ -98,7 +98,7 @@ template <typename EXPR> const EXPR *exprContains(expr::ExprPtr expr) {
     }
 
     if (auto t = dynamic_cast<const expr::Type *>(expr.get())) {
-        if (auto expr_type = dynamic_cast<const type::ExprType *>(t->type.get()))
+        if (auto expr_type = dynamic_cast<const type::Expr *>(t->type.get()))
             return exprContains<EXPR>(expr_type->t);
 
         return nullptr;

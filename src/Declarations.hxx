@@ -35,13 +35,22 @@ namespace interp {
 }
 
 namespace value {
+    struct Elements;
     struct Fields;
+    struct EnumVariant;
+    struct EnumObject;
     struct ClassValue;
     struct Value;
     using ValuePtr = std::shared_ptr<Value>;
 
     struct Members;
-    using Object = std::pair<type::TypePtr, std::shared_ptr<Members>>;
+
+    using     Object = std::pair<type::TypePtr, std::shared_ptr<Members>>;
+    struct EnumObject {
+        type::TypePtr type;
+        std::shared_ptr<Elements> values;
+        std::shared_ptr<Members> members;
+    };
 
     struct SpaceRef {
         std::string name;
@@ -69,7 +78,7 @@ namespace value {
     struct Env {
         Environment env;
         Operators prefix_op_env;
-        Operators op_env;
+        Operators nonpre_op_env;
 
         EnvTag tag = EnvTag::NONE;
     };
