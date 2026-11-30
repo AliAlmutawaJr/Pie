@@ -11,26 +11,24 @@ Somethings to keep in mind:
 
 ## Getting Started
 
-### Clone and Build
-Fork the repo, then
+### Building a Local Clone
+You'll need `git`, `cmake`, `make`, and a compiler with C++23 support.
+
+Clone the repository, then:
 ```
-git clone https://github.com/<you>/Pie
 cd Pie
 mkdir build
 cd build
 cmake ..
 make Pie
 ```
-
-You'll need `git`, `cmake`, `make`, and a compiler with C++23 support.
-
 - The first `cmake ..` downloads all the dependencies, so it takes a while and needs internet.
-- The targets you'll care about:
+- The targets:
     - `make Pie`: the interpreter
     - `make Pie_debug`: same thing, with debug info
     - `make test`: builds and runs the tests (with sanitizers)
-    - `make gh-actions`: what the CI runs. Don't run it
     - `make web`: the WebAssembly build for the website (needs `emcc`)
+    - `make gh-actions`: what the CI runs. Don't run it
 
 
 If you're on Windows, I don't know if it builds, or how it builds. If you get it working, please write down how. That alone is a great first contribution.
@@ -57,7 +55,7 @@ When something goes wrong, these show you what each stage produced:
 ## Where Things Live
 ```
 src/
-    main.cc         command line flags
+    main.cc         parsing command line flags
     CLI/            reads the file, runs the stages below in order
     Lex/            source -> tokens. Token.hxx has every token kind
     Parser/         tokens -> AST. Precedence.hxx has the precedence levels
@@ -95,21 +93,25 @@ A visitor is a class with an `operator()` for each AST node. You apply a visitor
 ## Adding a Feature
 Talk about the design in an issue first (see [Changing the Language](#changing-the-language)). Once it's settled, a new piece of syntax usually goes through these, in order:
 
-1- **Tokens** (`Lex/Token.hxx`, `Lex/Lexer.cxx`): only if you need a new keyword or punctuation. Remember that most symbols are name characters, so anything new you reserve is something a user can no longer name an operator.
+1. **Tokens** (`Lex/Token.hxx`, `Lex/Lexer.cxx`): only if you need a new keyword or punctuation. Remember that most symbols are name characters, so anything new you reserve is something a user can no longer name an operator.
 
-2- **The AST node** (`Expr/Expr.hxx`): a struct deriving from `Expr`, with its fields, a constructor, `stringify`, `involvesName`, and `variant`. Don't forget to add it to `Node` in `Declarations.hxx`.
+1. **The AST node** (`Expr/Expr.hxx`): a struct deriving from `Expr`, with its fields, a constructor, `stringify`, `involvesName`, and `variant`. Don't forget to add it to `Node` in `Declarations.hxx`.
 
-3- **Parsing** (`Parser/Parser.hxx`): usually a new case in `prefix` (things that start an expression) or `infix` (things that come after one).
+1. **Parsing** (`Parser/Parser.hxx`): usually a new case in `prefix` (things that start an expression) or `infix` (things that come after one).
 
-4- **Analysis** (`Analysis/SemanticalAnalysis.cxx`): an `operator()` for the node. If it declares names, this is where they get their IDs.
+1. **Analysis** (`Analysis/SemanticalAnalysis.{hxx,cxx}`): an `operator()` for the node. If it declares names, this is where they get their IDs.
 
-5- **Running** (`Interp/Interpreter.hxx`): an `operator()` for the node.
+1. **Value** (`Value/Value.{hxx,cxx}`): if your new feature needs a new value representation, modify the `VariantType`, which `struct value` inherits from. Make sure you you implement `value::stringify` and `value::operator==` for your new value.
 
-6- **Tests**: see [Tests](#tests).
+1. **Type** (`Type/Type.{hxx,cxx}`): if your value needs its own new type in Pie, add a new struct that inherits from `Type`.
 
-7- **The spec**: update `spec.md`.
+1. **Running** (`Interp/Interpreter.hxx`): an `operator()` for the node.
 
-Check each step with `-a` before moving to the next one. If it doesn't print back right, it's not parsing right.
+1. **Tests**: see [Tests](#tests).
+
+1. **The spec**: update `spec.md`.
+
+When modify the parser, check with `-ast -norun` before moving to the next one. If it doesn't print back right, it's not parsing right.
 
 
 ## Fixing a Bug

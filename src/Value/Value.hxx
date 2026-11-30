@@ -69,7 +69,7 @@ using VariantType = std::variant<
     Address
 >;
 
-struct Value : VariantType {
+struct Value final : public VariantType {
     using VariantType::variant;
     using VariantType::operator=;
 };
