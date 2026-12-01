@@ -1,4 +1,3 @@
-
 PLEASE NOTE THAT THE SPEC IS INCOMPLETE!
 ------------------------------------------
 
@@ -11,7 +10,8 @@ PLEASE NOTE THAT THE SPEC IS INCOMPLETE!
 ## Change History
  - **Pie :3 2025?**: Initial specification created?
  - **DrkWithT 2026/11/12**: Added clarification to _Assignments_ section and fixed some typos.
- - TBA
+ - **Pie 2026/12/01**: Added enums (_4.11 Enums_, _5.3.3 Enums_) and the `enum` keyword.
+
 
 ### Index:
 - [Chapter 1: Philosophy](#chapter-1-philosophy)
@@ -31,9 +31,10 @@ PLEASE NOTE THAT THE SPEC IS INCOMPLETE!
     - [4.7 Functions](#47-functions)
     - [4.8 Packs](#48-packs)
     - [4.9 Classes](#49-classes)
-    - [4.10 Unions](#410-union)
-    - [4.11 Types](#411-types)
-    - [4.12 Collections](#412-collections)
+    - [4.10 Unions](#410-unions)
+    - [4.11 Enums](#411-enums)
+    - [4.12 Types](#412-types)
+    - [4.13 Collections](#413-collections)
 - [Chapter 5: Types](#chapter-5-types)
     - [5.1 Where Can Types Appear?](#51-where-can-types-appear)
     - [5.2 Builtin Types](#52-builtin-types)
@@ -60,8 +61,9 @@ At its core, Pie is just a collection of features deemed "cool" by its creator, 
 
 **Keywords** are modifiers, in the sense that they modify the next token (or tokens) to something of a <!-- potentially -->  different meaning than it would be otherwise. Keywords may **not** be assigned to.
 
-Pie has 12 keywords:
+Pie has 13 keywords:
 - `class`
+- `enum`
 - `exfix`
 - `import`
 - `infix`
@@ -172,6 +174,7 @@ expr :=
     | use_fix
     | import
     | union
+    | enum
     | match
     | loop
     | break
@@ -321,6 +324,14 @@ class :=
 
 union :=
       "union" "{" (type ";")* "}"
+
+
+variant :=
+      expr ("{" (type ("," type)*)? "}")?
+
+
+enum :=
+      "enum" "{" (variant ("," variant)*)? (";" (assignment ";")*)? "}"
 
 
 access :=
@@ -860,13 +871,65 @@ z: U = "Hello";
 Unions also work with user-defined types.
 
 
-### 4.11 Types
+### 4.11 Enums
+An enum is a fixed set of _variants_, optionally followed by members:
+```pie
+Option = enum {
+    None,
+    Some { Any };
+
+    unwrapOr = (fallback) => match self {
+        {v}: Some => v;
+        _ => fallback;
+    };
+};
+```
+Variants are separated by commas. A `;` after the last variant starts the members, which follow the same rules as the body of a class (see [4.9 Classes](#49-classes)). Without members, the `;` may be left out.
+
+#### 4.11.1 Variants
+Every variant is a type. A variant may list the types of the data it carries in braces. A variant without braces carries no data, and is the same as a variant with empty braces: `None` and `None { }` are equivalent.
+
+Accessing a variant through its enum (`Option.Some`) yields the variant's type.
+
+#### 4.11.2 Construction
+Calling a variant constructs a value of that variant. The arguments are the variant's data, in order, and must fit the types the variant lists:
+```pie
+a = Option.None();
+b = Option.Some(5);
+```
+A variant without data must still be called: `Option.None` is the type, `Option.None()` is a value.
+
+The program is ill-formed if the number of arguments differs from the number of types the variant lists, or if an argument does not fit its type.
+
+#### 4.11.3 Members and Self
+Every value of the enum, whatever its variant, has the enum's members. Methods have access to `self`, which refers to the variant value (see [4.9.1 Self](#491-self)).
+
+Inside the enum's members, its variants may be named without the enum's name. A member may have the same name as a variant, in which case the bare name refers to the member inside the enum, and the variant remains reachable through the enum (`Option.Some`).
+
+#### 4.11.4 Matching
+A variant value is matched with a type pattern on its variant. A list pattern before the type takes the variant's data apart by position:
+```pie
+describe = (o: Option) => match o {
+    : Option.None    => "nothing";
+    {v}: Option.Some => "something";
+};
+```
+A list that is not a variant value never matches a variant, even if it holds data of the right types.
+
+#### 4.11.5 Equality
+Two variant values are equal if and only if they are the same variant, their data is equal element by element, and their members are equal.
+
+
+For the typing rules of enums, see [5.3.3 Enums](#533-enums).
+
+
+### 4.12 Types
 See [Chapter 5: Types](#chapter-5-types).
 
 
-### 4.12 Collections
+### 4.13 Collections
 
-#### 4.12.1 Lists
+#### 4.13.1 Lists
 Lists in Pie are a comma-separated-expressions wrapped with openning and closing curly braces.
 
 - `{}` is an empty list
@@ -874,7 +937,7 @@ Lists in Pie are a comma-separated-expressions wrapped with openning and closing
 - `{true, 5, "hi"}` is a list with 3 elements
 
 
-#### 4.12.2 Maps
+#### 4.13.2 Maps
 Key-value pairs where the key and the value are separated by a colon (`:`) and the pairs are separated by commas (`,`).
 - `{:}` is an empty map
 - `{"one": 1}` map with key `"one"` mapped to value `1`
@@ -971,6 +1034,26 @@ n.name = "Cake"; .: changes h.name too
 #### 5.3.2 Unions
 See [4.10 Unions](#410-unions).
 
+#### 5.3.3 Enums
+##### 5.3.3.1 Syntax & Semantics
+See [4.11 Enums](#411-enums).
+
+##### 5.3.3.2 Subtyping
+Enums are **structurally typed**, like classes. The name of a variant is part of its structure, the same way the names of a class's members are.
+
+A variant value fits a variant type `E.V` if and only if the value's variant has the same name as `V`, its data fits the types `V` lists, and it has all the members of `E` with the same types.
+
+A variant value fits an enum type `E` if and only if it fits one of `E`'s variant types.
+
+Which enum created the value does not matter. The value keeps its own members, so its methods are the ones it was created with:
+```pie
+E1 = enum { A; f = () => 1; };
+E2 = enum { A; f = () => 2; };
+
+x: E1 = E2.A();
+x.f(); .: yields 2
+```
+
 
 ### 5.4 Values as Types
 Values can be used as types in Pie. A variable with a given type that is a value will only be able to be assigned to that value itself. This can be used to imitate constants.
@@ -1018,6 +1101,7 @@ Only the following conversions are allowed to happen implicitly.
 - Any type -> `Any`
 <!-- - Any type -> `Syntax` -->
 - Any type `T` -> `union { ...; T; ...; }`
+- A variant value -> an enum type it fits (see [5.3.3.2 Subtyping](#5332-subtyping))
 
 
 #### 5.6.3 Function Types Conversions
@@ -1244,6 +1328,3 @@ s = "Pie" + " is cool";
 ...
 <!-- 
 Resolving which overload Pie chooses depends on the type of the value passed to the operator. The operator with a perfect match **MUST** be picked. If there any no perfect matches... -->
-
-
-

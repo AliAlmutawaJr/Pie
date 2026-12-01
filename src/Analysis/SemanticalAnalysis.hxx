@@ -91,6 +91,7 @@ public:
     void accessAssign(expr::Access*, expr::Assignment*);
     void spaceAccessAssign(expr::SpaceAccess*, expr::Assignment*);
 
+    static bool declareBefore(const expr::Expr*);
     void operator()(expr::Assignment*);
     void operator()(expr::InferredAssignment*);
 

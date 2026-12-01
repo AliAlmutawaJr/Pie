@@ -2,7 +2,6 @@
 #include <iostream>
 #include <exception>
 #include <span>
-#include <ranges>
 #include <string_view>
 #include <filesystem>
 
@@ -71,7 +70,7 @@ static int pieMain(size_t argc, const char *argv[]) {
             else if (argv[1] == "-c"sv  or argv[1] == "--command"sv) command            = true;
             else if (argv[1] == "-r"sv  or argv[1] == "--repl"sv   ) repl               = true;
             else if (argv[1] == "-v"sv  or argv[1] == "--version"sv) version            = true;
-            else if (not fname.empty()) pie::util::error<pie::except::UknownOption>("Unrecognized Option: "s + argv[1]);
+            else if (not fname.empty()) pie::util::error<pie::except::UnknownOption>("Unrecognized Option: "s + argv[1]);
             else fname = argv[1];
         }
 

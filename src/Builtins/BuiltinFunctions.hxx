@@ -4,9 +4,6 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
-// #include <cstdio>
-// #include <limits>
-// #include <random>
 #include <ranges>
 #include <ffi.h>
 #include <ratio>
@@ -29,6 +26,10 @@
 #include "../Utils/utils.hxx"
 #include "../Value/Value.hxx"
 #include "../Http/Http.hxx"
+
+#if WEB_PIE
+#include <emscripten.h>
+#endif
 
 
 // for libffi
@@ -62,9 +63,9 @@ static constexpr auto functions = stdx::make_indexed_tuple<KeyFor>(
         S<"parse">,
         Func<
             decltype([](const auto& syntax, const auto&) {
-                return std::visit(interp::TreeMaker{}, syntax);
+                return std::visit(interp::TreeMaker{}, syntax.node);
             }),
-            TypeList<expr::Node>
+            TypeList<value::Code>
         >
     >{},
 
@@ -480,9 +481,9 @@ static constexpr auto functions = stdx::make_indexed_tuple<KeyFor>(
         S<"eval">,
         Func<
             decltype([](const auto& x, const auto& that) {
-                return std::visit(*that, x).value;
+                return std::visit(*that, x.node).value;
             }),
-            TypeList<expr::Node>
+            TypeList<value::Code>
         >
     >{},
 

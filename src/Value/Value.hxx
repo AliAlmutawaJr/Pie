@@ -50,6 +50,14 @@ struct Address {
     void *pointer;
 };
 
+struct Code {
+    expr::ExprPtr expr;
+    expr::Node node;
+
+    explicit Code(expr::ExprPtr e) noexcept : expr{std::move(e)}, node{expr->variant()} { }
+};
+[[maybe_unused]] inline Code borrow(expr::Expr* e) noexcept { return Code{expr::ExprPtr{expr::ExprPtr{}, e}}; }
+
 using VariantType = std::variant<
     // ssize_t,
     BigInt,
@@ -61,7 +69,7 @@ using VariantType = std::variant<
     type::TypePtr,
     Object,
     EnumObject,
-    expr::Node,
+    Code,
     Pack,
     List,
     Map,

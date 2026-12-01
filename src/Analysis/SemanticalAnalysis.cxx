@@ -214,6 +214,13 @@ void SemanticalAnalysis::spaceAccessAssign(expr::SpaceAccess *acc, expr::Assignm
 
 
 
+bool SemanticalAnalysis::declareBefore(const expr::Expr *expr) {
+    return dynamic_cast<const expr::Closure*>(expr)
+        or dynamic_cast<const expr::Class  *>(expr)
+        or dynamic_cast<const expr::Union  *>(expr)
+        or dynamic_cast<const expr::Enum   *>(expr);
+}
+
 void SemanticalAnalysis::operator()(expr::Assignment *ass) {
     if (auto *acc = dynamic_cast<expr::Access*>(ass->lhs.get()))
         return accessAssign(acc, ass);
@@ -225,10 +232,8 @@ void SemanticalAnalysis::operator()(expr::Assignment *ass) {
 
 
     // this allows for recursion
-    const bool is_closure = dynamic_cast<expr::Closure*>(ass->rhs.get());
-    const bool is_class   = dynamic_cast<expr::Class  *>(ass->rhs.get());
-    const bool is_union   = dynamic_cast<expr::Union  *>(ass->rhs.get());
-    if (is_closure or is_class or is_union) {
+    const bool pre_declare = declareBefore(ass->rhs.get());
+    if (pre_declare) {
         // if there is a type explicitly stated, then a new variable should be create no matter what
         if (not type::shouldReassign(ass->type)) {
             ass->lhs->var_ID = inside_syntax ? std::to_underlying(ReservedIDs::DYNAMIC) : next();
@@ -253,7 +258,7 @@ void SemanticalAnalysis::operator()(expr::Assignment *ass) {
     else std::visit(*this, expr::Type{ass->type}.variant());
 
 
-    if (not is_closure and not is_class and not is_union) {
+    if (not pre_declare) {
         // if there is a type explicitly stated, then a new variable should be create no matter what
         if (not type::shouldReassign(ass->type)) {
             // ass->lhs->var_ID = inside_syntax ? std::to_underlying(ReservedIDs::DYNAMIC) : next();

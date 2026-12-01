@@ -56,12 +56,13 @@ inline ExprPtr fill(const ExprPtr& e, const Fillings& fillings) {
     if (not e) return e;
 
     auto spliced = e->fillWith(fillings);
-
     return spliced ? spliced : e;
 }
 
-
+// types can hold code too (`{$T}`, `($A) -> $B`), so their holes get filled like any other
+inline type::TypePtr fillType(const type::TypePtr& t, const Fillings& fillings);
 inline bool sequenceMatches(const std::vector<ExprPtr>& mine, const std::vector<ExprPtr>& theirs, Captures& captures);
+inline bool typeMatches    (const type::TypePtr       & mine, const type::TypePtr       & theirs, Captures& captures);
 inline std::vector<ExprPtr> fillSequence(const std::vector<ExprPtr>& es, const Fillings& fillings);
 
 
@@ -539,7 +540,7 @@ struct Assignment : Expr {
         return that
             and is_syntax == that->is_syntax
             and rhs->matches(that->rhs.get(), captures)
-            and sameType(type, that->type)
+            and typeMatches(type, that->type, captures)
             and lhs->matches(that->lhs.get(), captures);
     }
 
@@ -551,6 +552,7 @@ struct Assignment : Expr {
     ExprPtr fillWith(const Fillings& fillings) const override {
         auto copy = std::make_shared<Assignment>(*this);
         copy->lhs = fill(lhs, fillings);
+        copy->type = fillType(type, fillings);
         copy->rhs = fill(rhs, fillings);
         return copy;
     }
@@ -900,7 +902,7 @@ inline std::string stringifyPattern(const unpack::Pattern *pattern, const size_t
 inline bool patternMatches(const Pattern *mine, const Pattern *theirs, Captures& captures) {
     if (not mine or not theirs) return not mine and not theirs;
 
-    if (not sameType(mine->type, theirs->type)) return false;
+    if (not typeMatches(mine->type, theirs->type, captures)) return false;
     if (not optionalMatches(mine->value, theirs->value, captures)) return false;
 
     if (auto e = dynamic_cast<const Expr*>(mine)) {
@@ -958,6 +960,8 @@ inline PatternPtr splicePattern(const Pattern *pattern, const Fillings& fillings
     else util::error();
 
     copy->value = fill(pattern->value, fillings);
+    copy->type  = fillType(pattern->type, fillings);
+
     return copy;
 }
 
@@ -1046,7 +1050,7 @@ struct Unpackment : Expr {
         const auto* that = dynamic_cast<const Unpackment*>(code);
         return that
             and unpack::patternMatches(pattern.get(), that->pattern.get(), captures)
-            and sameType(type, that->type)
+            and typeMatches(type, that->type, captures)
             and rhs->matches(that->rhs.get(), captures);
     }
 
@@ -1059,6 +1063,7 @@ struct Unpackment : Expr {
     ExprPtr fillWith(const Fillings& fillings) const override {
         auto copy = std::make_shared<Unpackment>(*this);
         copy->pattern = unpack::splicePattern(pattern.get(), fillings);
+        copy->type = fillType(type, fillings);
         copy->rhs = fill(rhs, fillings);
         return copy;
     }
@@ -1141,24 +1146,6 @@ struct Class : Expr {
         return s + std::string(indent, ' ') + '}';
     }
 
-
-    bool matches(Expr* code, Captures& captures) const override {
-        const auto* that = dynamic_cast<const Class*>(code);
-        if (not that or fields.size() != that->fields.size()) return false;
-
-
-        for (const auto& [mine, theirs] : std::views::zip(fields, that->fields)) {
-            const auto& [my_name, my_type, my_expr] = mine;
-            const auto& [his_name, his_type, his_expr] = theirs;
-
-            if (my_name.name != his_name.name)                  return false;
-            if (not sameType(my_type, his_type))                return false;
-            if (not my_expr->matches(his_expr.get(), captures)) return false;
-        }
-
-        return true;
-    }
-
     bool involvesName(const std::string_view sv) const override {
         return sv == stringify() or std::ranges::any_of(fields,
             [sv] (const auto& e) {
@@ -1170,9 +1157,33 @@ struct Class : Expr {
         );
     }
 
+
+    bool matches(Expr* code, Captures& captures) const override {
+        const auto* that = dynamic_cast<const Class*>(code);
+        if (not that or fields.size() != that->fields.size()) return false;
+
+
+        for (const auto& [mine, theirs] : std::views::zip(fields, that->fields)) {
+            const auto& [my_name, my_type, my_expr] = mine;
+            const auto& [his_name, his_type, his_expr] = theirs;
+
+            if (my_name.name != his_name.name)                  return false;
+            if (not typeMatches(my_type, his_type, captures))   return false;
+            if (not my_expr->matches(his_expr.get(), captures)) return false;
+        }
+
+        return true;
+    }
+
+
     ExprPtr fillWith(const Fillings& fillings) const override {
         auto copy = std::make_shared<Class>(*this);
-        for (auto& [_, __, value] : copy->fields) value = fill(value, fillings);
+
+        for (auto& [_, type, value] : copy->fields) {
+            type  = fillType(type , fillings);
+            value = fill    (value, fillings);
+        }
+
         return copy;
     }
 
@@ -1201,17 +1212,6 @@ struct Union : Expr {
         return s + std::string(indent, ' ') + "}";
     }
 
-    bool matches(Expr* code, [[maybe_unused]] Captures& captures) const override {
-        const auto* that = dynamic_cast<const Union*>(code);
-        if (not that or types.size() != that->types.size()) return false;
-
-        for (const auto& [mine, theirs] : std::views::zip(types, that->types))
-            if (not sameType(mine, theirs)) return false;
-            // if (not mine->matches(theirs.get(), captures)) return false;
-
-        return true;
-    }
-
     bool involvesName(const std::string_view name) const override {
         const type::Expr t{std::make_shared<expr::Name>(std::string{name}, util::SourceSpan{})};
 
@@ -1219,6 +1219,24 @@ struct Union : Expr {
             if (type->involvesT(t)) return true;
 
         return false;
+    }
+
+
+    bool matches(Expr* code, [[maybe_unused]] Captures& captures) const override {
+        const auto* that = dynamic_cast<const Union*>(code);
+        if (not that or types.size() != that->types.size()) return false;
+
+        for (const auto& [mine, theirs] : std::views::zip(types, that->types))
+            if (not typeMatches(mine, theirs, captures)) return false;
+            // if (not mine->matches(theirs.get(), captures)) return false;
+
+        return true;
+    }
+
+    ExprPtr fillWith(const Fillings& fillings) const override {
+        auto copy = std::make_shared<Union>(*this);
+        for (auto& type : copy->types) type = fillType(type, fillings);
+        return copy;
     }
 
     Node variant() override { return this; }
@@ -1252,12 +1270,12 @@ struct Enum : Expr {
         const auto stringifyVariant = [] (const Variant& var, const size_t indent) {
             std::string s = var.name + " {\n";
             const std::string space(indent + 4, ' ');
-            for (std::string comma = "\n"; const auto& type : var.types) {
-                s += space + type->text(indent + 4);
-                s += comma;
+            for (std::string comma; const auto& type : var.types) {
+                s += comma + space + type->text(indent + 4);
                 comma = ",\n";
             }
-            return s;
+
+            return s + '}';
         };
 
         const std::string space(indent + 4, ' ');
@@ -1265,14 +1283,13 @@ struct Enum : Expr {
 
             s += space + stringifyVariant(variant, indent + 4) + ",\n";
         }
-        s.pop_back(); s.pop_back(); s.push_back('\n');
+
+        if (variants.size()) { s.pop_back(); s.pop_back(); s.push_back('\n'); }
 
 
 
         if (fields.size()) {
-            s.pop_back();
-            s.push_back(';');
-            s.push_back('\n');
+            if (variants.size()) { s.pop_back(); s.push_back(';'); s.push_back('\n'); }
 
             for (const auto& [name, type, expr] : fields) {
                 s += space + name.stringify() + ": ";
@@ -1285,21 +1302,64 @@ struct Enum : Expr {
     }
 
 
-    bool matches([[maybe_unused]] Expr* code, [[maybe_unused]] Captures& captures) const override {
-        return false;
-        // const auto* that = dynamic_cast<const Enum*>(code);
-        // if (not that or variants.size() != that->variants.size()) return false;
-
-        // for (const auto& [mine, theirs] : std::views::zip(variants, that->variants))
-        //     if (not sameType(mine, theirs)) return false;
-
-        // return true;
+    bool involvesName(const std::string_view sv) const override {
+        return sv == stringify()
+        or std::ranges::any_of(variants, [sv] (const auto& var) { return var.name == sv; })
+        or std::ranges::any_of(fields,
+            [sv] (const auto& e) {
+                const auto& [name, type, expr] = e;
+                return name.involvesName(sv)
+                    or type->text() == sv
+                    or expr->involvesName(sv);
+            }
+        );;
     }
 
 
-    bool involvesName(const std::string_view sv) const override {
-        return sv == stringify()
-            or std::ranges::any_of(variants, [sv] (const auto& var) { return var.name == sv; });
+    bool matches(Expr* code, Captures& captures) const override {
+        const auto* that = dynamic_cast<const Enum*>(code);
+        if (
+            not that or
+            variants.size() != that->variants.size() or
+            fields.size() != that->fields.size()
+        ) return false;
+
+
+        for (const auto& [mine, theirs] : std::views::zip(variants, that->variants)) {
+            if (mine.name != theirs.name) return false;
+            if (mine.types.size() != theirs.types.size()) return false;
+
+            for (const auto& [t1, t2] : std::views::zip(mine.types, theirs.types))
+                if (not typeMatches(t1, t2, captures)) return false;
+        }
+
+        for (const auto& [mine, theirs] : std::views::zip(fields, that->fields)) {
+            const auto& [my_name, my_type, my_expr] = mine;
+            const auto& [his_name, his_type, his_expr] = theirs;
+
+            if (my_name.name != his_name.name)                  return false;
+            if (not typeMatches(my_type, his_type, captures))   return false;
+            if (not my_expr->matches(his_expr.get(), captures)) return false;
+        }
+
+        return true;
+    }
+
+
+    ExprPtr fillWith(const Fillings& fillings) const override {
+        auto copy = std::make_shared<Enum>(*this);
+
+        for (auto& var : copy->variants)
+            for (auto& type : var.types)
+                type = fillType(type, fillings);
+
+
+        for (auto& [_, type, value] : copy->fields) {
+            type  = fillType(type , fillings);
+            value = fill    (value, fillings);
+        }
+
+        return copy;
     }
 
 
@@ -1388,18 +1448,177 @@ struct Type : Expr {
 
     std::string stringify(const size_t indent = 0) const override { return type->text(indent); }
 
-    bool matches(Expr* code, Captures&) const override {
-        const auto* that = dynamic_cast<const Type*>(code);
-        return that and sameType(type, that->type);
+    bool involvesName(const std::string_view) const override {
+        return false; // false
     }
 
-    bool involvesName(const std::string_view) const override {
-        return false; // temp
+    bool matches(Expr* code, Captures& captures) const override {
+        const auto* that = dynamic_cast<const Type*>(code);
+        return that and typeMatches(type, that->type, captures);
+    }
+
+    ExprPtr fillWith(const Fillings& fillings) const override {
+        auto copy = std::make_shared<Type>(*this);
+        copy->type = fillType(type, fillings);
+        return copy;
     }
 
     Node variant() override { return this; }
 };
 
+
+
+
+inline bool typeSequenceMatches(const std::vector<type::TypePtr>& mine, const std::vector<type::TypePtr>& theirs, Captures& captures) {
+    constexpr auto typePack = [] (const type::TypePtr& t) {
+        const auto e = type::isExpr(t);
+        const auto hole = e ? dynamic_cast<const Hole*>(e->t.get()) : nullptr;
+        return hole and hole->pack ? hole : nullptr;
+    };
+
+    const auto packs = std::ranges::count_if(mine, [typePack] (const auto& t) { return typePack(t) != nullptr; });
+    if (packs > 1) util::error("Only one pack hole per list of types!");
+
+    const size_t singles = mine.size() - packs;
+    if (packs == 0 ? theirs.size() != singles : theirs.size() < singles) return false;
+
+    size_t t{};
+    for (const auto& m : mine) {
+        const auto hole = typePack(m);
+        if (not hole) {
+            if (not typeMatches(m, theirs[t++], captures)) return false;
+            continue;
+        }
+
+        auto taken = std::make_shared<List>();
+        for (size_t k = singles; k < theirs.size(); ++k) taken->elements.push_back(std::make_shared<Type>(theirs[t++]));
+
+        const auto name = hole->expr->stringify();
+        if (const auto it = captures.find(name); it != captures.end()) {
+            Captures none;
+            if (not it->second->matches(taken.get(), none)) return false;
+        }
+        else captures[name] = std::move(taken);
+    }
+
+    return true;
+}
+
+
+inline type::TypePtr fillType(const type::TypePtr& t, const Fillings& fillings) {
+    if (not t) return t;
+
+
+    auto copy = t->clone();
+    const auto each = [&fillings] (std::vector<type::TypePtr>& ts) {
+        std::vector<type::TypePtr> filled;
+
+        for (const auto& sub : ts) {
+            const auto hole = [&sub] () {
+                const auto e = type::isExpr(sub);
+                const auto hole = e ? dynamic_cast<const Hole*>(e->t.get()) : nullptr;
+                return hole and hole->pack ? hole : nullptr;
+            }();
+
+            if (not hole) {
+                filled.push_back(fillType(sub, fillings));
+                continue;
+            }
+
+            const auto list = dynamic_cast<const List*>(fillings.at(hole->expr->stringify()).get());
+            if (not list) util::error("Pack hole `" + hole->stringify() + "` has to be filled with a list-like thing!");
+
+            for (const auto& e : list->elements) {
+                if (const auto t = dynamic_cast<const Type*>(e.get())) filled.push_back(t->type);
+                else filled.push_back(std::make_shared<type::Expr>(e));
+            }
+        }
+
+        ts = std::move(filled);
+    };
+
+    if      (auto e = dynamic_cast<type::Expr    *>(copy.get())) e->t    = fill    (e->t   , fillings);
+    else if (auto l = dynamic_cast<type::List    *>(copy.get())) l->type = fillType(l->type, fillings);
+    else if (auto v = dynamic_cast<type::Variadic*>(copy.get())) v->type = fillType(v->type, fillings);
+    else if (auto m = dynamic_cast<type::Map     *>(copy.get())) {
+        m->key_type = fillType(m->key_type, fillings);
+        m->val_type = fillType(m->val_type, fillings);
+    }
+    else if (auto tu = dynamic_cast<type::Tuple  *>(copy.get())) each(tu->types);
+    else if (auto u  = dynamic_cast<type::Union  *>(copy.get())) each(u->types);
+    else if (auto f  = dynamic_cast<type::Func   *>(copy.get())) {
+        each(f->pos_params);
+        each(f->params);
+        each(f->kw_params);
+        f->ret = fillType(f->ret, fillings);
+    }
+
+    return copy;
+}
+
+
+// a type pattern can hold holes (`: $t`), so it's matched like code before falling back to comparing text
+// types can also hold holes too (`: $t`, `{$t}`, `($a) -> $b`), so they're matched like code
+inline bool typeMatches(const type::TypePtr& mine, const type::TypePtr& theirs, Captures& captures) {
+    if (not mine or not theirs) return not mine and not theirs;
+
+
+    if (const auto e = type::isExpr(mine)) {
+        // `$t` on its own matches any type, and captures it
+        if (const auto hole = dynamic_cast<const Hole*>(e->t.get()); hole and not hole->pack) {
+            const auto name = hole->expr->stringify();
+            auto captured = std::make_shared<Type>(theirs);
+
+            if (const auto it = captures.find(name); it != captures.end()) {
+                Captures none;
+                return it->second->matches(captured.get(), none);
+            }
+
+            captures[name] = std::move(captured);
+            return true;
+        }
+
+        const auto t = type::isExpr(theirs);
+        return t ? e->t->matches(t->t.get(), captures) : sameType(mine, theirs);
+    }
+
+    if (const auto m = type::isList(mine)) {
+        const auto t = type::isList(theirs);
+        return t and typeMatches(m->type, t->type, captures);
+    }
+
+    if (const auto m = type::isVariadic(mine)) {
+        const auto t = type::isVariadic(theirs);
+        return t and typeMatches(m->type, t->type, captures);
+    }
+
+    if (const auto m = type::isMap(mine)) {
+        const auto t = type::isMap(theirs);
+        return t and typeMatches(m->key_type, t->key_type, captures) and typeMatches(m->val_type, t->val_type, captures);
+    }
+
+    if (const auto m = type::isTuple(mine)) {
+        const auto t = type::isTuple(theirs);
+        return t and typeSequenceMatches(m->types, t->types, captures);
+    }
+
+    if (const auto m = type::isUnion(mine)) {
+        const auto t = type::isUnion(theirs);
+        return t and typeSequenceMatches(m->types, t->types, captures);
+    }
+
+    if (const auto m = type::isFunction(mine)) {
+        const auto t = type::isFunction(theirs);
+        return t
+            and m->kw_names == t->kw_names
+            and typeSequenceMatches(m->pos_params, t->pos_params, captures)
+            and typeSequenceMatches(m->params    , t->params    , captures)
+            and typeSequenceMatches(m->kw_params , t->kw_params , captures)
+            and typeMatches(m->ret, t->ret, captures);
+    }
+
+    return sameType(mine, theirs);
+}
 
 
 struct Loop : Expr {
@@ -2579,7 +2798,7 @@ struct Closure : Expr {
 
             if (not paramMatches(mine, his, captures)) return false;
             if (my_def /* and his_def */ and not my_def->matches(his_def.get(), captures)) return false;
-            if (not sameType(my_param_type, his_param_type)) return false;
+            if (not typeMatches(my_param_type, his_param_type, captures)) return false;
         }
 
 
@@ -2600,9 +2819,14 @@ struct Closure : Expr {
             if (not my_def != not his_def) return false;
             if (not my_param_type != not his_param_type) return false;
 
-            if (not paramMatches(mine, his, captures)) return false;
-            if (my_def /* and his_def */ and not my_def->matches(his_def.get(), captures)) return false;
-            if (not sameType(my_param_type, his_param_type)) return false;
+            if (not paramMatches(mine, his, captures))
+                return false;
+
+            if (my_def /* and his_def */ and not my_def->matches(his_def.get(), captures))
+                return false;
+
+            if (not typeMatches(my_param_type, his_param_type, captures))
+                return false;
         }
 
 
@@ -2625,11 +2849,11 @@ struct Closure : Expr {
 
             if (not paramMatches(mine, his, captures)) return false;
             if (my_def /* and his_def */ and not my_def->matches(his_def.get(), captures)) return false;
-            if ( not sameType(my_param_type, his_param_type)) return false;
+            if (not typeMatches(my_param_type, his_param_type, captures)) return false;
         }
 
 
-        if (not sameType(type.ret, that->type.ret)) return false;
+        if (not typeMatches(type.ret, that->type.ret, captures)) return false;
 
         return body->matches(that->body.get(), captures);
     }
@@ -2653,6 +2877,12 @@ struct Closure : Expr {
                     get<unpack::PatternPtr>(param) = unpack::splicePattern(get<unpack::PatternPtr>(param).get(), fillings);
             }
         }
+
+
+        for (auto* types : {&copy->type.pos_params, &copy->type.params, &copy->type.kw_params}) {
+            for (auto& t : *types) t = fillType(t, fillings);
+        }
+        copy->type.ret = fillType(copy->type.ret, fillings);
 
         for (auto* zone : {&copy->pos_defaults, &copy->defaults, &copy->kw_defaults})
             for (auto& def : *zone) def = fill(def, fillings);
@@ -3032,9 +3262,9 @@ template <typename T>
 T* is(Expr* e) { return dynamic_cast<T*>(e); }
 
 
-inline Expr* toExpr(const Node& node) {
-    return std::visit([] (auto* n) -> Expr* { return n; }, node);
-}
+// inline Expr* toExpr(const Node& node) {
+//     return std::visit([] (auto* n) -> Expr* { return n; }, node);
+// }
 
 
 } // namespace expr

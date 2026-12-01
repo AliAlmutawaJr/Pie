@@ -114,12 +114,12 @@ std::string stringify(const Value& value, const size_t indent, const bool show_h
 
     }
 
-    else if(std::holds_alternative<expr::Node>(value)) {
+    else if(std::holds_alternative<Code>(value)) {
         const std::string space(indent + 4, ' ');
 
         s = "Syntax {\n" + space + std::visit(
             [indent] (const auto& v) { return v->stringify(indent + 4); },
-            get<expr::Node>(value)
+            get<Code>(value).node
         ) + '\n' + std::string(indent, ' ') + '}';
     }
 
@@ -280,8 +280,8 @@ inline std::ostream& operator<<(std::ostream& os, const Environment& env) {
             );
     }
 
-    if (std::holds_alternative<expr::Node>(lhs) and std::holds_alternative<expr::Node>(rhs))
-        util::error("Can't check equality of a Syntax!");
+    if (std::holds_alternative<Code>(lhs) and std::holds_alternative<Code>(rhs))
+        return get<Code>(lhs).expr->stringify() == get<Code>(rhs).expr->stringify();
 
     if (std::holds_alternative<Pack>(lhs) and std::holds_alternative<Pack>(rhs))
         return get<Pack>(lhs)->values == get<Pack>(rhs)->values;

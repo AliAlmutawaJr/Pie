@@ -1124,10 +1124,10 @@ public:
             addVar(
                 ass->lhs->stringify(),
                 ass->lhs->var_ID,
-                std::make_shared<value::Value>(ass->rhs->variant())
+                std::make_shared<value::Value>(value::Code{ass->rhs})
             );
 
-            return {ass->rhs->variant(), type::builtins::Syntax()};
+            return {value::Code{ass->rhs}, type::builtins::Syntax()};
         }
 
 
@@ -1599,7 +1599,7 @@ public:
 
 
         if (auto code = dynamic_cast<const expr::unpack::Syntax*>(pattern)) {
-            if (not std::holds_alternative<expr::Node>(valuetype.value)) {
+            if (not std::holds_alternative<value::Code>(valuetype.value)) {
                 if constexpr (MODE != TEST)
                     util::error(
                         "In Unpackment:\n" + expr_str() + "\n"
@@ -1610,7 +1610,8 @@ public:
             }
 
 
-            auto target = expr::toExpr(get<expr::Node>(valuetype.value));
+            // auto target = expr::toExpr(get<expr::Node>(valuetype.value));
+            auto target = get<value::Code>(valuetype.value).expr.get();
 
             expr::Captures captures;
             if (not code->expr->matches(target, captures)) {
@@ -1633,13 +1634,13 @@ public:
                     if (hole->pack) {
                         std::vector<value::Value> pieces;
                         for (const auto& piece : static_cast<const expr::List&>(*captures.at(name)).elements)
-                            pieces.push_back(piece->variant());
+                            pieces.push_back(value::Code{piece});
 
                         value = std::make_shared<value::Value>(value::makePack(std::move(pieces)));
                         type = type::VariadicOf(type::builtins::Syntax());
                     }
                     else {
-                        value = std::make_shared<value::Value>(captures.at(name)->variant());
+                        value = std::make_shared<value::Value>(value::Code{captures.at(name)});
                         type = type::builtins::Syntax();
                     }
 
@@ -2767,7 +2768,7 @@ There are no mistakes with art.)";
         if (const auto& var = getVar(syn->var_ID, liftName(syn)); var) return *var;
 
 
-        if (syn->holes.empty()) return {syn->expr->variant(), type::builtins::Syntax()};
+        if (syn->holes.empty()) return {value::Code{syn->expr}, type::builtins::Syntax()};
 
 
         // code goes in as it is, and a few kinds of values go in as literals
@@ -2794,8 +2795,8 @@ There are no mistakes with art.)";
 
 
             const auto toCode = [this, &hole] (const value::Value& value) -> expr::ExprPtr {
-                if (std::holds_alternative<expr::Node>(value))
-                    return expr::ExprPtr{expr::ExprPtr{}, expr::toExpr(get<expr::Node>(value))}; // non-owning!
+                if (std::holds_alternative<value::Code>(value))
+                    return expr::ExprPtr{expr::ExprPtr{}, get<value::Code>(value).expr.get()}; // non-owning!
 
                 // return std::make_shared<expr::Syntax>();
                 if (std::holds_alternative<BigInt     >(value)) return std::make_shared<expr::Num   >(stringify(value)       , hole->span);
@@ -2826,7 +2827,7 @@ There are no mistakes with art.)";
         auto code = expr::fill(syn->expr, fillings);
 
         spliced_code.push_back(code);
-        return {code->variant(), type::builtins::Syntax()};
+        return {value::Code{code}, type::builtins::Syntax()};
     }
 
 
@@ -3492,7 +3493,7 @@ There are no mistakes with art.)";
                 if (regular_param.is_syntax) {
                     args_env[regular_param.ID] = {
                         {regular_param.expr->stringify()},
-                        std::make_shared<value::Value>(up->expr->variant()),
+                        std::make_shared<value::Value>(value::Code{up->expr}),
                         type::builtins::Syntax()
                     };
                 }
@@ -3592,7 +3593,7 @@ There are no mistakes with art.)";
                 if (regular_param.is_syntax) {
                     args_env[regular_param.ID] = {
                         {regular_param.expr->stringify()},
-                        std::make_shared<value::Value>(bp->lhs->variant()),
+                        std::make_shared<value::Value>(value::Code{bp->lhs}),
                         type::builtins::Syntax()
                     };
                 }
@@ -3635,7 +3636,7 @@ There are no mistakes with art.)";
                 if (regular_param.is_syntax) {
                     args_env[regular_param.ID] = {
                         {regular_param.expr->stringify()},
-                        std::make_shared<value::Value>(bp->rhs->variant()),
+                        std::make_shared<value::Value>(value::Code{bp->rhs}),
                         type::builtins::Syntax()
                     };
                 }
@@ -3776,7 +3777,7 @@ There are no mistakes with art.)";
                 if (regular_param.is_syntax) {
                     args_env[regular_param.ID] = {
                         {regular_param.expr->stringify()},
-                        std::make_shared<value::Value>(pp->expr->variant()),
+                        std::make_shared<value::Value>(value::Code{pp->expr}),
                         type::builtins::Syntax()
                     };
                 }
@@ -3895,7 +3896,7 @@ There are no mistakes with art.)";
                 if (regular_param.is_syntax) {
                     args_env[regular_param.ID] = {
                         {regular_param.expr->stringify()},
-                        std::make_shared<value::Value>(cp->expr->variant()),
+                        std::make_shared<value::Value>(value::Code{cp->expr}),
                         type::builtins::Syntax()
                     };
                 }
@@ -4034,7 +4035,7 @@ There are no mistakes with art.)";
                     if (regular_param.is_syntax) {
                         args_env[regular_param.ID] = {
                             {regular_param.expr->stringify()},
-                            std::make_shared<value::Value>(arg_expr->variant()),
+                            std::make_shared<value::Value>(value::Code{arg_expr}),
                             type::builtins::Syntax()
                         };
                     }
@@ -4194,10 +4195,10 @@ There are no mistakes with art.)";
         }
 
 
-        if (std::holds_alternative<expr::Node>(var)) {
+        if (std::holds_alternative<value::Code>(var)) {
             if (not args.empty()) util::error("Cannot pass arguments to syntax objects: " + call->stringify());
 
-            return std::visit(*this, get<expr::Node>(var));
+            return std::visit(*this, get<value::Code>(var).node);
         }
 
 
@@ -4294,7 +4295,7 @@ There are no mistakes with art.)";
 
             const auto& expr = args[arg_index++];
             value::Value val;
-            if (syntax) val = expr->variant();
+            if (syntax) val = value::Code{expr};
             else        val = std::visit(*this, expr->variant()).value;
             return val;
         };
@@ -4302,7 +4303,7 @@ There are no mistakes with art.)";
         const auto evalDefault = [this, &defaults, F] (const size_t i, const bool syntax) {
             const auto& expr = defaults[i - F];
             value::Value val;
-            if (syntax) val = expr->variant();
+            if (syntax) val = value::Code{expr};
             else        val = std::visit(*this, expr->variant()).value;
             return val;
         };
@@ -4466,9 +4467,7 @@ There are no mistakes with art.)";
                     auto name = param_expr->stringify();
 
                     value::Value value;
-                    if (is_syntax) {
-                        value = expr->variant();
-                    }
+                    if (is_syntax) value = value::Code{expr};
                     else {
                         value = std::visit(*this, expr->variant()).value;
 
@@ -4536,9 +4535,7 @@ There are no mistakes with art.)";
                 auto name = param_expr->stringify();
 
                 value::Value value;
-                if (is_syntax) {
-                    value = expr->variant();
-                }
+                if (is_syntax) value = value::Code{expr};
                 else {
                     value = std::visit(*this, expr->variant()).value;
 
@@ -4847,7 +4844,7 @@ There are no mistakes with art.)";
             // no expansion, just yield the value
 
             const auto& expr = args[arg_index++];
-            return syntax ? expr->variant() : std::visit(*this, expr->variant()).value;
+            return syntax ? value::Code{expr} : std::visit(*this, expr->variant()).value;
             // if (syntax) val = ;
             // else        val = ;
             // return val;
@@ -4984,7 +4981,7 @@ There are no mistakes with art.)";
             else {
                 // assert(i >= F && "not enough arguments; currying check should have caught this");
                 const auto& expr = defaults[i - F];
-                if (syntax) value = expr->variant();
+                if (syntax) value = value::Code{expr};
                 else        value = std::visit(*this, expr->variant()).value;
             }
 
@@ -5341,7 +5338,7 @@ There are no mistakes with art.)";
             const bool syntax = isSyntaxParam(*param);
 
             value::Value value;
-            if (syntax) value = def->variant();
+            if (syntax) value = value::Code{def};
             else        value = checkArg(std::visit(*this, def->variant()).value, type, *param);
 
             value::Environment param_env;
@@ -6134,7 +6131,7 @@ There are no mistakes with art.)";
         if (name == "run") {
             auto expanded = expandArgs(args, std::move(expand_at));
             arity_check(1, expanded);
-            if (not std::holds_alternative<std::string>(expanded[0])) util::error("`__builtin_run_text` requires a string as input");
+            if (not std::holds_alternative<std::string>(expanded[0])) util::error("`__builtin_run` requires a string as input");
 
             // the operators in scope right now, inner ones over outer ones
             Operators prefix_ops, ops;
@@ -6668,7 +6665,7 @@ There are no mistakes with art.)";
 
         deferred[deferred.size() - 1 - depth.convert_to<size_t>()].emplace_back(args[0], env.back());
 
-        return args.front()->variant();
+        return value::Code{args.front()};
     }
 
 
@@ -7090,7 +7087,7 @@ There are no mistakes with art.)";
 
 
     type::TypePtr typeOf(const value::Value& value) {
-        if (std::holds_alternative<expr::Node > (value)) return type::builtins::Syntax();
+        if (std::holds_alternative<value::Code> (value)) return type::builtins::Syntax();
         if (std::holds_alternative<BigInt     > (value)) return type::builtins::Int();
         if (std::holds_alternative<double     > (value)) return type::builtins::Double();
         if (std::holds_alternative<bool       > (value)) return type::builtins::Bool();
