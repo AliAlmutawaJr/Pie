@@ -3,8 +3,7 @@
 #include <initializer_list>
 
 
-namespace pie {
-inline namespace builtins {
+namespace pie::builtins {
 
 inline constexpr auto NAMES = {
     "Any",
@@ -120,5 +119,4 @@ inline constexpr auto NAMES = {
     "__builtin_ptr_to_string",
 };
 
-} // namespace builtins
-} // namespace pie
+} // namespace pie::builtins

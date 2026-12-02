@@ -9,8 +9,7 @@
 #include "../Value/Value.hxx"
 
 
-namespace pie {
-inline namespace funcs {
+namespace pie::builtins {
 
 
 template<size_t Sz>
@@ -30,8 +29,7 @@ template<size_t InnerSz>
 ConstexprString(char const (&)[InnerSz]) -> ConstexprString<InnerSz - 1>;
 
 
-template <ConstexprString s>
-struct S;
+template <ConstexprString s> struct S;
 
 template <typename Key, typename Value> struct MapEntry {
   using key_t = Key;
@@ -67,8 +65,15 @@ struct Func {
 // using Value = std::variant<int, double, bool, std::string, Closure>;
 struct Any { };
 
+
+template <ConstexprString NAME>
 std::string errMsg(const std::vector<value::Value>& args, const auto& that) {
-    std::string msg = "Wrong type passed to builtin function:\n";
+    std::string msg;
+
+    for (const char c : NAME) msg.push_back(c);
+    msg.pop_back(); // removes null character
+
+    msg += ": Wrong type passed to builtin function:\n";
     for (size_t i{}; const auto& arg : args) {
         msg +=  "Arg " + std::to_string(++i) + ": " + that->stringify(arg) + '\n';
     }
@@ -77,13 +82,13 @@ std::string errMsg(const std::vector<value::Value>& args, const auto& that) {
 }
 
 
-template <size_t SIZE, size_t N = 0, typename L, typename First>
+template <ConstexprString NAME, size_t SIZE, size_t N = 0, typename L, typename First>
 requires (SIZE == 0)
 static value::Value execute(Func<L, First> func, const std::vector<value::Value>&, const auto& that) {
     return func.func(that);
 }
 
-template <size_t SIZE, size_t N = 0, typename L, typename... Ts>
+template <ConstexprString NAME, size_t SIZE, size_t N = 0, typename L, typename... Ts>
 requires (SIZE == 1)
 value::Value execute(Func<L, Ts...> func, const std::vector<value::Value>& args, const auto& that) {
     if constexpr (N < decltype(func)::OVERLOAD_COUNT) {
@@ -91,7 +96,7 @@ value::Value execute(Func<L, Ts...> func, const std::vector<value::Value>& args,
 
         if constexpr (not std::is_same_v<T, Any>)
             if (not std::holds_alternative<T>(args[0])) 
-                return execute<SIZE, N + 1, L, Ts...>({func.func}, args, that); // try the next type list
+                return execute<NAME, SIZE, N + 1, L, Ts...>({func.func}, args, that); // try the next type list
 
 
         constexpr bool is_any1 = std::is_same_v<T, Any>;
@@ -104,10 +109,10 @@ value::Value execute(Func<L, Ts...> func, const std::vector<value::Value>& args,
     }
 
 
-    pie::util::error(errMsg(args, that));
+    pie::util::error(errMsg<NAME>(args, that));
 }
 
-template <size_t SIZE, size_t N = 0, typename L, typename... Ts>
+template <ConstexprString NAME, size_t SIZE, size_t N = 0, typename L, typename... Ts>
 requires (SIZE == 2)
 value::Value execute(Func<L, Ts...> func, const std::vector<value::Value>& args, const auto& that) {
     if constexpr (N < decltype(func)::OVERLOAD_COUNT) {
@@ -118,11 +123,11 @@ value::Value execute(Func<L, Ts...> func, const std::vector<value::Value>& args,
 
         if constexpr (not std::is_same_v<T1, Any>)
             if (not std::holds_alternative<T1>(args[0])) 
-                return execute<SIZE, N + 1, L, Ts...>({func.func}, args, that);
+                return execute<NAME, SIZE, N + 1, L, Ts...>({func.func}, args, that);
 
         if constexpr (not std::is_same_v<T2, Any>)
             if (not std::holds_alternative<T2>(args[1])) 
-                return execute<SIZE, N + 1, L, Ts...>({func.func}, args, that);
+                return execute<NAME, SIZE, N + 1, L, Ts...>({func.func}, args, that);
 
 
         constexpr bool is_any1 = std::is_same_v<T1, Any>;
@@ -142,11 +147,11 @@ value::Value execute(Func<L, Ts...> func, const std::vector<value::Value>& args,
         return func.func(v1, v2, that);
     }
 
-    else  pie::util::error(errMsg(args, that));
+    else  pie::util::error(errMsg<NAME>(args, that));
 
 }
 
-template <size_t SIZE, size_t N = 0, typename L, typename... Ts>
+template <ConstexprString NAME, size_t SIZE, size_t N = 0, typename L, typename... Ts>
 requires (SIZE == 3)
 value::Value execute(Func<L, Ts...> func, const std::vector<value::Value>& args, const auto& that) {
     if constexpr (N < decltype(func)::OVERLOAD_COUNT) {
@@ -159,15 +164,15 @@ value::Value execute(Func<L, Ts...> func, const std::vector<value::Value>& args,
 
         if constexpr (not std::is_same_v<T1, Any>)
             if (not std::holds_alternative<T1>(args[0])) 
-                return execute<SIZE, N + 1, L, Ts...>({func.func}, args, that);
+                return execute<NAME, SIZE, N + 1, L, Ts...>({func.func}, args, that);
 
         if constexpr (not std::is_same_v<T2, Any>)
             if (not std::holds_alternative<T2>(args[1])) 
-                return execute<SIZE, N + 1, L, Ts...>({func.func}, args, that);
+                return execute<NAME, SIZE, N + 1, L, Ts...>({func.func}, args, that);
 
         if constexpr (not std::is_same_v<T3, Any>)
             if (not std::holds_alternative<T3>(args[2])) 
-                return execute<SIZE, N + 1, L, Ts...>({func.func}, args, that);
+                return execute<NAME, SIZE, N + 1, L, Ts...>({func.func}, args, that);
 
 
         constexpr bool is_any1 = std::is_same_v<T1, Any>;
@@ -194,10 +199,10 @@ value::Value execute(Func<L, Ts...> func, const std::vector<value::Value>& args,
         return func.func(v1, v2, v3, that);
     }
 
-    else pie::util::error(errMsg(args, that));
+    else pie::util::error(errMsg<NAME>(args, that));
 }
 
-template <size_t SIZE, size_t N = 0, typename L, typename... Ts>
+template <ConstexprString NAME, size_t SIZE, size_t N = 0, typename L, typename... Ts>
 requires (SIZE == 4)
 value::Value execute(Func<L, Ts...> func, const std::vector<value::Value>& args, const auto& that) {
     if constexpr (N < decltype(func)::OVERLOAD_COUNT) {
@@ -212,19 +217,19 @@ value::Value execute(Func<L, Ts...> func, const std::vector<value::Value>& args,
 
         if constexpr (not std::is_same_v<T1, Any>)
             if (not std::holds_alternative<T1>(args[0])) 
-                return execute<SIZE, N + 1, L, Ts...>({func.func}, args, that);
+                return execute<NAME, SIZE, N + 1, L, Ts...>({func.func}, args, that);
 
         if constexpr (not std::is_same_v<T2, Any>)
             if (not std::holds_alternative<T2>(args[1])) 
-                return execute<SIZE, N + 1, L, Ts...>({func.func}, args, that);
+                return execute<NAME, SIZE, N + 1, L, Ts...>({func.func}, args, that);
 
         if constexpr (not std::is_same_v<T3, Any>)
             if (not std::holds_alternative<T3>(args[2])) 
-                return execute<SIZE, N + 1, L, Ts...>({func.func}, args, that);
+                return execute<NAME, SIZE, N + 1, L, Ts...>({func.func}, args, that);
 
         if constexpr (not std::is_same_v<T4, Any>)
             if (not std::holds_alternative<T4>(args[3])) 
-                return execute<SIZE, N + 1, L, Ts...>({func.func}, args, that);
+                return execute<NAME, SIZE, N + 1, L, Ts...>({func.func}, args, that);
 
 
         constexpr bool is_any1 = std::is_same_v<T1, Any>;
@@ -258,15 +263,14 @@ value::Value execute(Func<L, Ts...> func, const std::vector<value::Value>& args,
         return func.func(v1, v2, v3, v4, that);
     }
 
-    else pie::util::error(errMsg(args, that));
+    else pie::util::error(errMsg<NAME>(args, that));
 }
 
 
-template <typename... Ts>
-value::Value execute(Func<Ts...> func, const std::vector<value::Value>& args, const auto& that) {
-    return execute<Func<Ts...>::ARGS_COUNT>(std::move(func), args, that);
-}
+// template <typename... Ts>
+// value::Value execute(const auto& func, const std::vector<value::Value>& args, const auto& that) {
+//     return execute<Func<Ts...>::ARGS_COUNT>(func, args, that);
+// }
 
 
-} // namespace funcs
-} // namespace pie
+} // namespace pie::builtins

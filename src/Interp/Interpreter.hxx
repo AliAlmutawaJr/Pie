@@ -5982,6 +5982,8 @@ There are no mistakes with art.)";
     ) {
         using std::operator""sv;
 
+        using builtins::funcs::functions;
+        using builtins::S;
 
         auto name = std::move(func).func_name.substr(10); // cutout the "__builtin_"
 
@@ -6209,31 +6211,31 @@ There are no mistakes with art.)";
                 | std::ranges::to<std::vector<value::Value>>()
             );
 
-            if (name == "server") return execute(stdx::get<S<"server">>(functions).value, {}, this);
+            if (name == "server") return builtins::funcs::call<"server">({}, this);
 
 
-            if (name == "input_str"     ) return execute(stdx::get<S<"input_str"     >>(functions).value, {}, this);
-            if (name == "input_int"     ) return execute(stdx::get<S<"input_int"     >>(functions).value, {}, this);
-            if (name == "statement_span") return execute(stdx::get<S<"statement_span">>(functions).value, {}, this);
+            // if (name == "input_str"     ) return funcs::call<"input_str"     >({}, this);
+            // if (name == "input_int"     ) return funcs::call<"input_int"     >({}, this);
+            // if (name == "statement_span") return funcs::call<"statement_span">({}, this);
 
             #if not WEB_PIE
-            if (name == "ffi_type_int"        ) return execute(stdx::get<S<"ffi_type_int"        >>(functions).value, {}, this);
-            if (name == "ffi_type_pointer"    ) return execute(stdx::get<S<"ffi_type_pointer"    >>(functions).value, {}, this);
-            if (name == "ffi_type_cstring"    ) return execute(stdx::get<S<"ffi_type_cstring"    >>(functions).value, {}, this);
-            if (name == "ffi_type_void"       ) return execute(stdx::get<S<"ffi_type_void"       >>(functions).value, {}, this);
-            if (name == "ffi_type_float"      ) return execute(stdx::get<S<"ffi_type_float"      >>(functions).value, {}, this);
-            if (name == "ffi_type_double"     ) return execute(stdx::get<S<"ffi_type_double"     >>(functions).value, {}, this);
-            if (name == "ffi_type_long_double") return execute(stdx::get<S<"ffi_type_long_double">>(functions).value, {}, this);
-            if (name == "ffi_type_uint8"      ) return execute(stdx::get<S<"ffi_type_uint8"      >>(functions).value, {}, this);
-            if (name == "ffi_type_sint8"      ) return execute(stdx::get<S<"ffi_type_sint8"      >>(functions).value, {}, this);
-            if (name == "ffi_type_uint16"     ) return execute(stdx::get<S<"ffi_type_uint16"     >>(functions).value, {}, this);
-            if (name == "ffi_type_sint16"     ) return execute(stdx::get<S<"ffi_type_sint16"     >>(functions).value, {}, this);
-            if (name == "ffi_type_uint32"     ) return execute(stdx::get<S<"ffi_type_uint32"     >>(functions).value, {}, this);
-            if (name == "ffi_type_sint32"     ) return execute(stdx::get<S<"ffi_type_sint32"     >>(functions).value, {}, this);
-            if (name == "ffi_type_uint64"     ) return execute(stdx::get<S<"ffi_type_uint64"     >>(functions).value, {}, this);
-            if (name == "ffi_type_sint64"     ) return execute(stdx::get<S<"ffi_type_sint64"     >>(functions).value, {}, this);
-            if (name == "ffi_type_struct"     ) return execute(stdx::get<S<"ffi_type_struct"     >>(functions).value, {}, this);
-            if (name == "ffi_type_complex"    ) return execute(stdx::get<S<"ffi_type_complex"    >>(functions).value, {}, this);
+            if (name == "ffi_type_int"        ) return builtins::funcs::call<"ffi_type_int"        >({}, this);
+            if (name == "ffi_type_pointer"    ) return builtins::funcs::call<"ffi_type_pointer"    >({}, this);
+            if (name == "ffi_type_cstring"    ) return builtins::funcs::call<"ffi_type_cstring"    >({}, this);
+            if (name == "ffi_type_void"       ) return builtins::funcs::call<"ffi_type_void"       >({}, this);
+            if (name == "ffi_type_float"      ) return builtins::funcs::call<"ffi_type_float"      >({}, this);
+            if (name == "ffi_type_double"     ) return builtins::funcs::call<"ffi_type_double"     >({}, this);
+            if (name == "ffi_type_long_double") return builtins::funcs::call<"ffi_type_long_double">({}, this);
+            if (name == "ffi_type_uint8"      ) return builtins::funcs::call<"ffi_type_uint8"      >({}, this);
+            if (name == "ffi_type_sint8"      ) return builtins::funcs::call<"ffi_type_sint8"      >({}, this);
+            if (name == "ffi_type_uint16"     ) return builtins::funcs::call<"ffi_type_uint16"     >({}, this);
+            if (name == "ffi_type_sint16"     ) return builtins::funcs::call<"ffi_type_sint16"     >({}, this);
+            if (name == "ffi_type_uint32"     ) return builtins::funcs::call<"ffi_type_uint32"     >({}, this);
+            if (name == "ffi_type_sint32"     ) return builtins::funcs::call<"ffi_type_sint32"     >({}, this);
+            if (name == "ffi_type_uint64"     ) return builtins::funcs::call<"ffi_type_uint64"     >({}, this);
+            if (name == "ffi_type_sint64"     ) return builtins::funcs::call<"ffi_type_sint64"     >({}, this);
+            if (name == "ffi_type_struct"     ) return builtins::funcs::call<"ffi_type_struct"     >({}, this);
+            if (name == "ffi_type_complex"    ) return builtins::funcs::call<"ffi_type_complex"    >({}, this);
             #endif
         }
 
@@ -6306,24 +6308,24 @@ There are no mistakes with art.)";
             // evaluating arguments from left to right as needed
             // first argument is always evaluated
             // const value::Value value1 = std::visit(*this, args[0]->variant()).value;
-            if (name == "parse") return execute(stdx::get<S<"parse">>(functions).value, {expanded[0]}, this);
+            if (name == "parse") return builtins::funcs::call<"parse">({expanded[0]}, this);
 
-            if (name == "wait"         ) return execute(stdx::get<S<"wait"      >>(functions).value, {expanded[0]}, this);
-            if (name == "type"         ) return execute(stdx::get<S<"type"      >>(functions).value, {expanded[0]}, this);
-            if (name == "len"          ) return execute(stdx::get<S<"len"       >>(functions).value, {expanded[0]}, this);
-            if (name == "reverse"      ) return execute(stdx::get<S<"reverse"   >>(functions).value, {expanded[0]}, this);
-            if (name == "into_pack"    ) return execute(stdx::get<S<"into_pack" >>(functions).value, {expanded[0]}, this);
-            if (name == "into_tuple"   ) return execute(stdx::get<S<"into_tuple">>(functions).value, {expanded[0]}, this);
-            if (name == "eval"         ) return execute(stdx::get<S<"eval"      >>(functions).value, {expanded[0]}, this);
-            if (name == "abs"          ) return execute(stdx::get<S<"abs"       >>(functions).value, {expanded[0]}, this);
-            if (name == "neg"          ) return execute(stdx::get<S<"neg"       >>(functions).value, {expanded[0]}, this);
-            if (name == "not"          ) return execute(stdx::get<S<"not"       >>(functions).value, {expanded[0]}, this);
-            if (name == "pop"          ) return execute(stdx::get<S<"pop"       >>(functions).value, {expanded[0]}, this);
-            if (name == "pop_front"    ) return execute(stdx::get<S<"pop_front" >>(functions).value, {expanded[0]}, this);
-            if (name == "to_int"       ) return execute(stdx::get<S<"to_int"    >>(functions).value, {expanded[0]}, this);
-            if (name == "to_double"    ) return execute(stdx::get<S<"to_double" >>(functions).value, {expanded[0]}, this);
-            if (name == "to_string"    ) return execute(stdx::get<S<"to_string" >>(functions).value, {expanded[0]}, this);
-            if (name == "as_pack"      ) return execute(stdx::get<S<"as_pack"   >>(functions).value, {expanded[0]}, this);
+            if (name == "wait"         ) return builtins::funcs::call<"wait"      >({expanded[0]}, this);
+            if (name == "type"         ) return builtins::funcs::call<"type"      >({expanded[0]}, this);
+            if (name == "len"          ) return builtins::funcs::call<"len"       >({expanded[0]}, this);
+            if (name == "reverse"      ) return builtins::funcs::call<"reverse"   >({expanded[0]}, this);
+            if (name == "into_pack"    ) return builtins::funcs::call<"into_pack" >({expanded[0]}, this);
+            if (name == "into_tuple"   ) return builtins::funcs::call<"into_tuple">({expanded[0]}, this);
+            if (name == "eval"         ) return builtins::funcs::call<"eval"      >({expanded[0]}, this);
+            if (name == "abs"          ) return builtins::funcs::call<"abs"       >({expanded[0]}, this);
+            if (name == "neg"          ) return builtins::funcs::call<"neg"       >({expanded[0]}, this);
+            if (name == "not"          ) return builtins::funcs::call<"not"       >({expanded[0]}, this);
+            if (name == "pop"          ) return builtins::funcs::call<"pop"       >({expanded[0]}, this);
+            if (name == "pop_front"    ) return builtins::funcs::call<"pop_front" >({expanded[0]}, this);
+            if (name == "to_int"       ) return builtins::funcs::call<"to_int"    >({expanded[0]}, this);
+            if (name == "to_double"    ) return builtins::funcs::call<"to_double" >({expanded[0]}, this);
+            if (name == "to_string"    ) return builtins::funcs::call<"to_string" >({expanded[0]}, this);
+            if (name == "as_pack"      ) return builtins::funcs::call<"as_pack"   >({expanded[0]}, this);
 
 
             #if not WEB_PIE
@@ -6340,20 +6342,20 @@ There are no mistakes with art.)";
 
                 if (not path.is_absolute()) path = root / path;
 
-                return execute(stdx::get<S<"open_file" >>(functions).value, {value::Value(path.string())}, this);
+                return builtins::funcs::call<"open_file">({value::Value(path.string())}, this);
             }
-            if (name == "close_file"  ) return execute(stdx::get<S<"close_file"  >>(functions).value, {expanded[0]}, this);
-            if (name == "is_file_open") return execute(stdx::get<S<"is_file_open">>(functions).value, {expanded[0]}, this);
-            if (name == "read_file"   ) return execute(stdx::get<S<"read_file"   >>(functions).value, {expanded[0]}, this);
-            if (name == "read_line"   ) return execute(stdx::get<S<"read_line"   >>(functions).value, {expanded[0]}, this);
-            if (name == "read_word"   ) return execute(stdx::get<S<"read_word"   >>(functions).value, {expanded[0]}, this);
+            if (name == "close_file"  ) return builtins::funcs::call<"close_file"  >({expanded[0]}, this);
+            if (name == "is_file_open") return builtins::funcs::call<"is_file_open">({expanded[0]}, this);
+            if (name == "read_file"   ) return builtins::funcs::call<"read_file"   >({expanded[0]}, this);
+            if (name == "read_line"   ) return builtins::funcs::call<"read_line"   >({expanded[0]}, this);
+            if (name == "read_word"   ) return builtins::funcs::call<"read_word"   >({expanded[0]}, this);
 
-            if (name == "dlopen"       ) return execute(stdx::get<S<"dlopen"       >>(functions).value, {expanded[0]}, this);
-            if (name == "ptr_to_string") return execute(stdx::get<S<"ptr_to_string">>(functions).value, {expanded[0]}, this);
+            if (name == "dlopen"       ) return builtins::funcs::call<"dlopen"       >({expanded[0]}, this);
+            if (name == "ptr_to_string") return builtins::funcs::call<"ptr_to_string">({expanded[0]}, this);
             #endif
 
-            if (name == "next"        ) return execute(stdx::get<S<"next"        >>(functions).value, {expanded[0]}, this);
-            if (name == "close_server") return execute(stdx::get<S<"close_server">>(functions).value, {expanded[0]}, this);
+            if (name == "next"        ) return builtins::funcs::call<"next"        >({expanded[0]}, this);
+            if (name == "close_server") return builtins::funcs::call<"close_server">({expanded[0]}, this);
         }
 
         // all the rest of those funcs expect 2 arguments
@@ -6391,31 +6393,30 @@ There are no mistakes with art.)";
             const auto& value2 = expanded[1];
 
             // this is disgusting..I know
-
-            if (name == "get"       ) return execute(stdx::get<S<"get"       >>(functions).value, {value1, value2}, this);
-            if (name == "push"      ) return execute(stdx::get<S<"push"      >>(functions).value, {value1, value2}, this);
-            if (name == "remove_at" ) return execute(stdx::get<S<"remove_at" >>(functions).value, {value1, value2}, this);
-            if (name == "object_has") return execute(stdx::get<S<"object_has">>(functions).value, {value1, value2}, this);
-            if (name == "str_split" ) return execute(stdx::get<S<"str_split" >>(functions).value, {value1, value2}, this);
-            if (name == "add"       ) return execute(stdx::get<S<"add"     >>(functions).value, {value1, value2}, this);
-            if (name == "sub"       ) return execute(stdx::get<S<"sub"     >>(functions).value, {value1, value2}, this);
-            if (name == "mul"       ) return execute(stdx::get<S<"mul"     >>(functions).value, {value1, value2}, this);
-            if (name == "div"       ) return execute(stdx::get<S<"div"     >>(functions).value, {value1, value2}, this);
-            if (name == "mod"       ) return execute(stdx::get<S<"mod"     >>(functions).value, {value1, value2}, this);
-            if (name == "pow"       ) return execute(stdx::get<S<"pow"     >>(functions).value, {value1, value2}, this);
-            if (name == "bit_and"   ) return execute(stdx::get<S<"bit_and" >>(functions).value, {value1, value2}, this);
-            if (name == "bit_or"    ) return execute(stdx::get<S<"bit_or"  >>(functions).value, {value1, value2}, this);
-            if (name == "xor"       ) return execute(stdx::get<S<"xor"     >>(functions).value, {value1, value2}, this);
-            if (name == "rand_int"  ) return execute(stdx::get<S<"rand_int">>(functions).value, {value1, value2}, this);
-            if (name == "gt"        ) return execute(stdx::get<S<"gt"      >>(functions).value, {value1, value2}, this);
-            if (name == "geq"       ) return execute(stdx::get<S<"geq"     >>(functions).value, {value1, value2}, this);
-            if (name == "eq"        ) return execute(stdx::get<S<"eq"      >>(functions).value, {value1, value2}, this);
-            if (name == "leq"       ) return execute(stdx::get<S<"leq"     >>(functions).value, {value1, value2}, this);
-            if (name == "lt"        ) return execute(stdx::get<S<"lt"      >>(functions).value, {value1, value2}, this);
+            if (name == "get"       ) return builtins::funcs::call<"get"       >({value1, value2}, this);
+            if (name == "push"      ) return builtins::funcs::call<"push"      >({value1, value2}, this);
+            if (name == "remove_at" ) return builtins::funcs::call<"remove_at" >({value1, value2}, this);
+            if (name == "object_has") return builtins::funcs::call<"object_has">({value1, value2}, this);
+            if (name == "str_split" ) return builtins::funcs::call<"str_split" >({value1, value2}, this);
+            if (name == "add"       ) return builtins::funcs::call<"add"       >({value1, value2}, this);
+            if (name == "sub"       ) return builtins::funcs::call<"sub"       >({value1, value2}, this);
+            if (name == "mul"       ) return builtins::funcs::call<"mul"       >({value1, value2}, this);
+            if (name == "div"       ) return builtins::funcs::call<"div"       >({value1, value2}, this);
+            if (name == "mod"       ) return builtins::funcs::call<"mod"       >({value1, value2}, this);
+            if (name == "pow"       ) return builtins::funcs::call<"pow"       >({value1, value2}, this);
+            if (name == "bit_and"   ) return builtins::funcs::call<"bit_and"   >({value1, value2}, this);
+            if (name == "bit_or"    ) return builtins::funcs::call<"bit_or"    >({value1, value2}, this);
+            if (name == "xor"       ) return builtins::funcs::call<"xor"       >({value1, value2}, this);
+            if (name == "rand_int"  ) return builtins::funcs::call<"rand_int"  >({value1, value2}, this);
+            if (name == "gt"        ) return builtins::funcs::call<"gt"        >({value1, value2}, this);
+            if (name == "geq"       ) return builtins::funcs::call<"geq"       >({value1, value2}, this);
+            if (name == "eq"        ) return builtins::funcs::call<"eq"        >({value1, value2}, this);
+            if (name == "leq"       ) return builtins::funcs::call<"leq"       >({value1, value2}, this);
+            if (name == "lt"        ) return builtins::funcs::call<"lt"        >({value1, value2}, this);
 
             #if not WEB_PIE
-            if (name == "write_file") return execute(stdx::get<S<"write_file">>(functions).value, {value1, value2}, this);
-            if (name == "dlsym"     ) return execute(stdx::get<S<"dlsym"     >>(functions).value, {value1, value2}, this);
+            if (name == "write_file") return builtins::funcs::call<"write_file">({value1, value2}, this);
+            if (name == "dlsym"     ) return builtins::funcs::call<"dlsym"     >({value1, value2}, this);
             #endif
 
             util::error();
@@ -6432,11 +6433,11 @@ There are no mistakes with art.)";
             auto expanded = expandArgs(args, std::move(expand_at));
             arity_check(3, expanded);
 
-            if (name == "set"      ) return execute(stdx::get<S<"set"      >>(functions).value, {expanded[0], expanded[1], expanded[2]}, this);
-            if (name == "insert_at") return execute(stdx::get<S<"insert_at">>(functions).value, {expanded[0], expanded[1], expanded[2]}, this);
+            if (name == "set"      ) return builtins::funcs::call<"set"      >({expanded[0], expanded[1], expanded[2]}, this);
+            if (name == "insert_at") return builtins::funcs::call<"insert_at">({expanded[0], expanded[1], expanded[2]}, this);
 
-            if (name == "mount"    ) return execute(stdx::get<S<"mount"    >>(functions).value, {expanded[0], expanded[1], expanded[2]}, this);
-            if (name == "listen"   ) return execute(stdx::get<S<"listen"   >>(functions).value, {expanded[0], expanded[1], expanded[2]}, this);
+            if (name == "mount"    ) return builtins::funcs::call<"mount"    >({expanded[0], expanded[1], expanded[2]}, this);
+            if (name == "listen"   ) return builtins::funcs::call<"listen"   >({expanded[0], expanded[1], expanded[2]}, this);
 
             util::error();
         }
@@ -6471,7 +6472,7 @@ There are no mistakes with art.)";
         if (name == "reply") {
             auto expanded = expandArgs(args, std::move(expand_at));
             arity_check(4, expanded);
-            return execute(stdx::get<S<"reply"    >>(functions).value, {expanded[0], expanded[1], expanded[2], expanded[3]}, this);
+            return builtins::funcs::call<"reply">({expanded[0], expanded[1], expanded[2], expanded[3]}, this);
         }
 
 
@@ -7614,7 +7615,7 @@ There are no mistakes with art.)";
             }
         });
 
-        for (const auto& builtin : NAMES | std::views::drop(7)) // drop the first 7 names, which are the builtin types, not functions
+        for (const auto& builtin : builtins::NAMES | std::views::drop(7)) // drop the first 7 names, which are the builtin types, not functions
             globals.insert({
                 nextID(),
                 {

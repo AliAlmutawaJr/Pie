@@ -42,12 +42,10 @@ template <typename Except = std::runtime_error>
 
 
     #if PIE_DEBUG
-    // if constexpr (print_loc)
     {
         std::string err_loc = std::format("\033[1m{}:{}:{}: \033[31merror:\033[0m ", location.file_name(), location.line(), location.column());
         throw Except{err_loc + std::string{msg}};
     }
-    // else // attaches the throw expression bellow
     #endif
 
 

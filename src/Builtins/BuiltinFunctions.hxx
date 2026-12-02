@@ -38,9 +38,7 @@
 #endif
 
 
-namespace pie {
-inline namespace builtins {
-inline namespace funcs {
+namespace pie::builtins::funcs {
 
 
 inline auto handleNums(const auto& a, const auto& b, const auto& op) {
@@ -1180,6 +1178,12 @@ static constexpr auto functions = stdx::make_indexed_tuple<KeyFor>(
 );
 
 
-} // namespace builtins
-} // namespace funcs
-} // namespace pie
+template <ConstexprString s>
+value::Value call(const std::vector<value::Value>& args, const auto& that) {
+    return execute<s, decltype(stdx::get<S<s>>(functions).value)::ARGS_COUNT>(stdx::get<S<s>>(functions).value, args, that);
+}
+
+
+
+
+} // namespace pie::builtins::funcs
