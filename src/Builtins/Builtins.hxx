@@ -47,6 +47,7 @@ inline constexpr auto NAMES = {
     "__builtin_get",
     "__builtin_set",
     "__builtin_push",
+    "__builtin_contains",
     "__builtin_reverse",
     "__builtin_pop",
     "__builtin_pop_front",

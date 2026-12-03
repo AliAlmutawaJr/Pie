@@ -20,18 +20,16 @@
 #endif
 
 
-namespace pie {
-namespace ffi {
+namespace pie::ffi {
 
-// ============================================================================
 // FFI shape tree.
-//
-// An `FFI` node describes the *C-level layout* of a single argument or
-// return value: either a scalar libffi type, or (recursively) a struct made
-// up of more `FFI` nodes. It never stores the actual Pie value - that's kept
-// separate so the same shape can be reused for packing (Pie -> C bytes) and
-// unpacking (C bytes -> Pie) alike (needed for struct return values).
-// ============================================================================
+// An `FFI` node describes the C layout of a single argument or return value.
+// Either a scalar libffi type
+// or a struct made up of more `FFI` nodes
+// It never stores the actual Pie value
+// that's kept separate so the same shape can be reused for
+// packing   (Pie -> C bytes and
+// unpacking (C bytes -> Pie) ((needed for struct return values))
 class FFI {
 public:
     std::vector<std::unique_ptr<FFI>> nested; // only populated when isStruct()
@@ -96,18 +94,19 @@ inline const char* typeName(const int ffi_type_tag) noexcept {
 }
 
 
-// ----------------------------------------------------------------------------
-// Pie value -> C value coercion helpers. This is where the "smart unboxing"
-// lives: Pie only has one integer type (BigInt / int64_t) and one float type
-// (double). Every C integer width/signedness and both C float widths get
-// derived from a single Pie value based purely on what the C side asked for.
-// ----------------------------------------------------------------------------
 
+// Pie value -> C value coercion helpers.
+// This is where the "smart unboxing" lives
+// Pie only has one integer type BigInt and one float type (double)
+
+// Every C integer (width & signedness) and both C float widths
+// get derived from a single Pie value
+// based purely on what the C side asked for.
 template <std::integral T>
 inline T narrowTo(const BigInt v, const int ffi_type_tag) {
     if (
         v < BigInt(std::numeric_limits<T>::min()) or
-        ( sizeof(BigInt) > sizeof(T) and v > BigInt(std::numeric_limits<T>::max()))
+        (sizeof(BigInt) > sizeof(T) and v > BigInt(std::numeric_limits<T>::max()))
     )
         util::error(
             "Value " + v.str() + " does not fit in C type `" +
@@ -118,55 +117,34 @@ inline T narrowTo(const BigInt v, const int ffi_type_tag) {
 }
 
 
-inline BigInt asInt(const value::Value& value, const int ffi_type_tag) {
-    if (std::holds_alternative<BigInt>(value)) return get<BigInt>(value);
-    if (std::holds_alternative<bool  >(value)) return get<bool  >(value);
 
-
-    util::error(
-        "C type `" + std::string{typeName(ffi_type_tag)} +
-        "` expects a Pie Int (or Bool), got: " + value::stringify(value)
-    );
-}
-
-inline double asDouble(const value::Value& value, const int ffi_type_tag) {
-    if (std::holds_alternative<double>(value)) return get<double>(value);
-    if (std::holds_alternative<BigInt>(value)) return get<BigInt>(value).convert_to<double>();
-
-    util::error(
-        "C type `" + std::string{typeName(ffi_type_tag)} +
-        "` expects a Pie Int or Double, got: " + value::stringify(value)
-    );
-}
-
-
-// Pie has no pointer type of its own.
+// Pie has no pointer type of its own. (now it does HAH)
 // A "pointer" is either a raw address jammed into a BigInt (e.g. from dlopen/dlsym) or a Pie String. 
 // A Pie String's bytes are NOT already sitting somewhere stable for the duration of the C call
 // (the value::Value that owns them is often a short-lived temporary)
 // so they get copied into `scratch` and the pointer to _that_ copy is what's actually passed.
-inline void* asPointer(const value::Value& value, std::deque<std::vector<std::byte>>& scratch) {
+// inline void* asPointer(const value::Value& value, std::deque<std::vector<std::byte>>& scratch) {
 
-    if (std::holds_alternative<BigInt>(value)) {
-        const auto& bigint = get<BigInt>(value);
-        if (bigint > std::numeric_limits<uintptr_t>::max() or bigint < 0) return nullptr;
+//     if (std::holds_alternative<BigInt>(value)) {
+//         const auto& bigint = get<BigInt>(value);
+//         if (bigint > std::numeric_limits<uintptr_t>::max() or bigint < 0) return nullptr;
 
-        return reinterpret_cast<void*>(bigint.convert_to<uintptr_t>());
-    }
+//         return reinterpret_cast<void*>(bigint.convert_to<uintptr_t>());
+//     }
 
-    if (std::holds_alternative<std::string>(value)) {
-        const auto& s = get<std::string>(value);
-        auto& buf = scratch.emplace_back(s.size() + 1);
-        std::memcpy(buf.data(), s.data(), s.size());
-        buf[s.size()] = std::byte{0}; // NUL terminator
-        return buf.data();
-    }
+//     if (std::holds_alternative<std::string>(value)) {
+//         const auto& s = get<std::string>(value);
+//         auto& buf = scratch.emplace_back(s.size() + 1);
+//         std::memcpy(buf.data(), s.data(), s.size());
+//         buf[s.size()] = std::byte{0}; // NUL terminator
+//         return buf.data();
+//     }
 
-    util::error(
-        "C type `pointer` expects a Pie Int (raw address) or a Pie String, got: " +
-        value::stringify(value)
-    );
-}
+//     util::error(
+//         "C type `pointer` expects a Pie Int (raw address) or a Pie String, got: " +
+//         value::stringify(value)
+//     );
+// }
 
 
 // filter out the `__types` bookkeeping member so struct field order lines up
@@ -249,6 +227,27 @@ inline std::unique_ptr<FFI> prepareFFI(const value::Value& value, const BigInt t
 // Used for every argument (scalars and structs alike)
 // and for the "template" object used to describe a struct return type.
 inline void packScalar(std::byte* dst, const int ffi_type_tag, const value::Value& value, std::deque<std::vector<std::byte>>& scratch) {
+    constexpr auto asInt = [] (const value::Value& value, const int ffi_type_tag) -> BigInt {
+        if (std::holds_alternative<BigInt>(value)) return get<BigInt>(value);
+        if (std::holds_alternative<bool  >(value)) return get<bool  >(value);
+
+
+        util::error(
+            "C type `" + std::string{typeName(ffi_type_tag)} +
+            "` expects a Pie Int (or Bool), got: " + value::stringify(value)
+        );
+    };
+
+    constexpr auto asDouble = [] (const value::Value& value, const int ffi_type_tag) {
+        if (std::holds_alternative<double>(value)) return get<double>(value);
+        if (std::holds_alternative<BigInt>(value)) return get<BigInt>(value).convert_to<double>();
+
+        util::error(
+            "C type `" + std::string{typeName(ffi_type_tag)} +
+            "` expects a Pie Int or Double, got: " + value::stringify(value)
+        );
+    };
+
     switch (ffi_type_tag) {
         case FFI_TYPE_SINT8  : *reinterpret_cast<int8_t  *>(dst) =      narrowTo<  int8_t>(asInt(value, ffi_type_tag), ffi_type_tag); return;
         case FFI_TYPE_UINT8  : *reinterpret_cast<uint8_t *>(dst) =      narrowTo< uint8_t>(asInt(value, ffi_type_tag), ffi_type_tag); return;
@@ -256,20 +255,45 @@ inline void packScalar(std::byte* dst, const int ffi_type_tag, const value::Valu
         case FFI_TYPE_UINT16 : *reinterpret_cast<uint16_t*>(dst) =      narrowTo<uint16_t>(asInt(value, ffi_type_tag), ffi_type_tag); return;
         case FFI_TYPE_SINT32 : *reinterpret_cast<int32_t *>(dst) =      narrowTo< int32_t>(asInt(value, ffi_type_tag), ffi_type_tag); return;
         case FFI_TYPE_UINT32 : *reinterpret_cast<uint32_t*>(dst) =      narrowTo<uint32_t>(asInt(value, ffi_type_tag), ffi_type_tag); return;
-        case FFI_TYPE_SINT64 : *reinterpret_cast<int64_t *>(dst) = static_cast< int64_t>(asInt(value, ffi_type_tag)); return;
-        case FFI_TYPE_UINT64 : *reinterpret_cast<uint64_t*>(dst) = static_cast<uint64_t>(asInt(value, ffi_type_tag)); return;
+        case FFI_TYPE_SINT64 : *reinterpret_cast<int64_t *>(dst) =   static_cast< int64_t>(asInt(value, ffi_type_tag)); return;
+        case FFI_TYPE_UINT64 : *reinterpret_cast<uint64_t*>(dst) =   static_cast<uint64_t>(asInt(value, ffi_type_tag)); return;
 
         case FFI_TYPE_FLOAT  : *reinterpret_cast<float   *>(dst) = static_cast<float>(asDouble(value, ffi_type_tag)); return;
         case FFI_TYPE_DOUBLE : *reinterpret_cast<double  *>(dst) = asDouble(value, ffi_type_tag); return;
 
 
         case FFI_TYPE_CSTRING:
-        case FFI_TYPE_POINTER: *reinterpret_cast<void**>(dst) = asPointer(value, scratch); return;
+        case FFI_TYPE_POINTER: {
+            if (std::holds_alternative<BigInt>(value)) {
+                const auto& bigint = get<BigInt>(value);
+                if (bigint > std::numeric_limits<uintptr_t>::max() or bigint < 0) {
+                    *reinterpret_cast<void**>(dst) = nullptr;
+                }
+                else {
+                    *reinterpret_cast<void**>(dst) = reinterpret_cast<void*>(bigint.convert_to<uintptr_t>());
+                }
+            }
+            else if (std::holds_alternative<std::string>(value)) {
+                const auto& s = get<std::string>(value);
+                auto& buf = scratch.emplace_back(s.size() + 1);
+                std::memcpy(buf.data(), s.data(), s.size());
+                buf[s.size()] = std::byte{0}; // NUL terminator
 
-        default:
-            util::error(std::string{"Cannot pack a value into unsupported C type `"} + typeName(ffi_type_tag) + "`");
+                *reinterpret_cast<void**>(dst) = buf.data();
+            }
+            else {
+                util::error(
+                    "C type `pointer` expects a Pie Int (raw address) or a Pie String, got: " +
+                    value::stringify(value)
+                );
+            }
+        }
+        break;
+
+        default: util::error(std::string{"Cannot pack a value into unsupported C type `"} + typeName(ffi_type_tag) + "`");
     }
 }
+
 
 
 inline void pack(std::byte *buffer, const FFI *ffi, const value::Value& value, std::deque<std::vector<std::byte>>& scratch) {
@@ -324,6 +348,8 @@ inline value::Value unpackScalar(const std::byte *src, const int ffi_type_tag) {
     }
 }
 
+
+
 inline value::Value unpack(const std::byte *buffer, const FFI *ffi, const value::Value& shape_template) {
     if (not ffi->isStruct())
         return unpackScalar(buffer, ffi->type->type);
@@ -357,12 +383,11 @@ inline value::Value unpack(const std::byte *buffer, const FFI *ffi, const value:
 
 
 
-// unpackInto: like unpack(), but writes *through* an existing Pie value
-// instead of building a fresh one. Used for `T*` (pointer-to-struct)
-// arguments: since a Pie value the caller already holds went in by
-// reference (no separate return value comes back for it), this is how the
-// interpreter reflects whatever the C function wrote into that memory back
-// into the Pie-visible object.
+// unpackInto: like unpack(), but writes through an existing Pie value instead of building a fresh one.
+// Used for T*
+// since a Pie value the caller already holds went in by reference (no separate return value comes back for it)
+// this is how the interpreter reflects whatever the C function wrote
+// into that memory back into the Pie-visible object.
 inline void unpackInto(const std::byte *buffer, const FFI *ffi, value::Value& target) {
     if (not ffi->isStruct()) {
         target = unpackScalar(buffer, ffi->type->type);
@@ -388,5 +413,5 @@ inline void unpackInto(const std::byte *buffer, const FFI *ffi, value::Value& ta
 }
 
 
-} // namespace ffi
-} // namespace pie
+} // namespace pie::ffi
+

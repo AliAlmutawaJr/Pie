@@ -249,6 +249,7 @@ add_dependencies(ffi libffi_external)
 
 file(GLOB PIE_SOURCES CONFIGURE_DEPENDS
     "${PROJECT_SOURCE_DIR}/src/Lex/*.cxx"
+    "${PROJECT_SOURCE_DIR}/src/Expr/*.cxx"
     "${PROJECT_SOURCE_DIR}/src/Parser/*.cxx"
     "${PROJECT_SOURCE_DIR}/src/Analysis/*.cxx"
     "${PROJECT_SOURCE_DIR}/src/Interp/*.cxx"

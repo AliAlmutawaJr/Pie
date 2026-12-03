@@ -763,6 +763,34 @@ static constexpr auto functions = stdx::make_indexed_tuple<KeyFor>(
     >{},
 
     MapEntry<
+        S<"contains">,
+        Func<
+            decltype([](const auto& cont, const auto& v, const auto&) -> value::Value {
+                using T = std::remove_cvref_t<decltype(cont)>;
+
+                if constexpr (std::is_same_v<T, value::List>) {
+                    return std::ranges::find(cont.elts->values, v) != cont.elts->values.end();
+                }
+                else if constexpr (std::is_same_v<T, value::Pack>) {
+                    return std::ranges::find(cont->values, v) != cont->values.end();
+                }
+                else if constexpr (std::is_same_v<T, value::Map>) {
+                    return cont.items->map.contains(v);
+                }
+                else { // std::string AND maps!
+                    return cont.contains(v);
+                }
+
+                return cont;
+            }),
+            TypeList<value::List, Any>,
+            TypeList<value::Pack, Any>,
+            TypeList<value::Map, Any>,
+            TypeList<std::string, std::string>
+        >
+    >{},
+
+    MapEntry<
         S<"into_pack">,
         Func<
             decltype([](const auto& cont, const auto&) -> value::Value {

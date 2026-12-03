@@ -54,8 +54,10 @@ If you're a windows dev and would like to contribute to Pie, writing a guide on 
 
 
 ### Todo (in order of priority)
+- [ ] Constructor named argument
+- [ ] Universal Access!
 - [ ] Clean up `ClassValue` (internal)
-- [ ] value::Function
+- [ ] value::Function (instead of re-using expr::Closure)
 - [ ] Overloading Dot Operator (x.y)
 - [ ] Add generators/coroutines!
 - [ ] Improve error messages (add line and column numbers)
@@ -79,6 +81,7 @@ If you're a windows dev and would like to contribute to Pie, writing a guide on 
 ---
 
 ### Done
+- [x] Added Enums!
 - [x] Add pattern matching against code!
 - [x] Positional-only and kw-only parameters
 - [x] Fix defer throwing (inside destructor) ((mostly));

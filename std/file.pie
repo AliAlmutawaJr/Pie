@@ -8,9 +8,9 @@ File = class {
         __builtin_is_file_open(descriptor);
     };
 
-    close = () => {
-        __builtin_close_file(descriptor);
-    };
+    close = () => __builtin_close_file(descriptor);
+
+
+    nextLine = () => __builtin_read_line(descriptor);
 };
 
-File("ieufi");
