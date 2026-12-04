@@ -9,15 +9,13 @@
 #include <vector>
 #include <utility>
 #include <tuple>
-#include <algorithm>
-#include <ranges>
 #include <variant>
 #include <optional>
 #include <memory>
 
 #include <cctype>
 
-#include "../Utils/utils.hxx"
+
 #include "../Lex/Token.hxx"
 #include "../Declarations.hxx"
 #include "../Type/Type.hxx"
@@ -1020,11 +1018,12 @@ struct OpCall : Expr {
 struct Call : Expr {
     ExprPtr func;
 
-    std::unordered_map<std::string, ExprPtr> named_args;
+    // std::unordered_map<std::string, ExprPtr> named_args;
+    std::vector<std::pair<std::string, ExprPtr>> named_args;
     std::vector<ExprPtr> args;
 
 
-    Call(ExprPtr function, std::unordered_map<std::string, ExprPtr> named = {}, std::vector<ExprPtr> pos = {}, util::SourceSpan sp = {}) noexcept;
+    Call(ExprPtr function, std::vector<std::pair<std::string, ExprPtr>> named = {}, std::vector<ExprPtr> pos = {}, util::SourceSpan sp = {}) noexcept;
 
     std::string stringify(const size_t indent = 0) const override;
 

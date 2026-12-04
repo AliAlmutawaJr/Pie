@@ -1580,7 +1580,6 @@ public:
         const expr::Closure& func,
         std::vector<std::pair<expr::Closure::Param, type::TypePtr>> pos_params,
         std::vector<expr::ExprPtr> defaults,
-        std::vector<std::pair<size_t, std::vector<value::Value>>> expand_at,
         std::vector<pie::expr::ExprPtr> args,
         const size_t args_size,
         ScopeGuard& sg,
@@ -1625,6 +1624,9 @@ public:
             return false;
         };
 
+
+
+        auto expand_at = expandWhere(args);
 
         // argument cursor: yields the next positional value, flattening expansions
         size_t arg_index{}, curr_expansion{}, pack_index{};
@@ -1702,13 +1704,28 @@ public:
     }
 
 
+    std::vector<std::pair<size_t, std::vector<value::Value>>> expandWhere(const std::vector<pie::expr::ExprPtr>& args) {
+        std::vector<std::pair<size_t, std::vector<value::Value>>> expand_at;
+        for (size_t i{}; i < args.size(); ++i) {
+            if (const auto expand = dynamic_cast<const expr::Expansion*>(args[i].get())) {
+                const value::Value pack = std::visit(*this, expand->pack->variant()).value;
+
+                if (not std::holds_alternative<value::Pack>(pack))
+                    util::error("Expansion applied on a non-pack variable: " + args[i]->stringify());
+
+                expand_at.push_back({i, get<value::Pack>(pack)->values});
+            }
+        }
+
+        return expand_at;
+    }
+
     // sets up the arguments
     void 
     regularCall(
         const expr::Closure& func,
         std::vector<std::pair<expr::Closure::Param, type::TypePtr>> pos_params,
         std::vector<expr::ExprPtr> defaults,
-        std::vector<std::pair<size_t, std::vector<value::Value>>> expand_at,
         const std::vector<pie::expr::ExprPtr>& args,
         const size_t args_size,
         value::Environment& args_env,
@@ -1741,6 +1758,9 @@ public:
 
             return false;
         };
+
+
+        auto expand_at = expandWhere(args);
 
         for (size_t i{}, p{}, curr{}; p < args_size; ++p, ++i) {
 
@@ -1932,54 +1952,37 @@ public:
 
 
 
-
     static void narrowClosureType(expr::Closure& closure, const type::Func& declared);
-
-
-
-
-    static size_t argsSize(
-        const std::vector<pie::expr::ExprPtr>& args,
-        const std::vector<std::pair<size_t, std::vector<value::Value>>>& expand_at
-    );
-
-
 
     static bool isSyntaxParam(const expr::Closure::Param& sid);
 
 
 
+    using NamedArgs = std::vector<std::pair<std::string, expr::ExprPtr>>;
+
+    static bool isNamed(const NamedArgs& named_args, const std::string& name) {
+        return std::ranges::any_of(named_args, [&name] (const auto& arg) { return arg.first == name; });
+    }
+
+    static bool eraseNamed(NamedArgs& named_args, const std::string& name) {
+        const auto it = std::ranges::find_if(named_args, [&name] (const auto& arg) { return arg.first == name; });
+        if (it == named_args.end()) return false;
+
+        named_args.erase(it);
+        return true;
+    }
+
+
     // returns params that weren't passed by name, in declaration order,
     // and the variadic's index among them (nullopt if there isn't one, or it was passed by name)
-    static auto positionalParams(
+    static std::pair<std::vector<std::pair<expr::Closure::Param, type::TypePtr>>, std::optional<size_t>> positionalParams(
         const std::vector<expr::Closure::Param>& params,
         const std::vector<type::TypePtr>& params_types,
         const std::optional<size_t> variadic_index,
-        auto named_args, // copy since we erase from it
+        // auto named_args, // copy since we erase from it
+        std::vector<std::pair<std::string, expr::ExprPtr>> named_args,
         const size_t pos_only // the first `pos_only` params can't be named.
-    ) {
-        std::vector<std::pair<expr::Closure::Param, type::TypePtr>> pos_params;
-        std::optional<size_t> pos_variadic;
-
-        for (size_t i{}; i < params.size(); ++i) {
-            const auto& param = params[i];
-
-            // patterns are always positional
-            if (i >= pos_only and std::holds_alternative<expr::Closure::RegularParam>(param)) {
-                const auto name = get<expr::Closure::RegularParam>(param).expr->stringify();
-                if (named_args.contains(name)) {
-                    named_args.erase(name); // only the first param with this name is taken
-                    continue;
-                }
-            }
-
-            // apparently this is false when nullopt
-            if (i == variadic_index) pos_variadic = pos_params.size();
-            pos_params.emplace_back(param, params_types[i]);
-        }
-
-        return std::pair{std::move(pos_params), pos_variadic};
-    }
+    );
 
 
     static bool findType(const expr::Closure& func, const size_t p, const type::TypePtr& type);
@@ -1996,18 +1999,18 @@ public:
 
     // yields positional argument values one at a time, flattening `...` expansions
     auto makeArgCursor(
-        const std::vector<pie::expr::ExprPtr>& args,
-        std::vector<std::pair<size_t, std::vector<value::Value>>>& expand_at
+        const std::vector<pie::expr::ExprPtr>& args
     ) {
         return [
             this,
             &args,
-            &expand_at,
             arg_index  = size_t{},
             curr       = size_t{},
             pack_index = size_t{}
         ]
         (const bool syntax = false) mutable -> value::Value {
+            auto expand_at = expandWhere(args);
+
             const auto at_expansion = [&] {
                 return curr < expand_at.size() and arg_index == expand_at[curr].first;
             };
@@ -2046,7 +2049,6 @@ public:
         std::vector<std::pair<expr::Closure::Param, type::TypePtr>> pos_params,
         const std::optional<size_t>& pos_variadic_index,
         std::vector<expr::ExprPtr> defaults,
-        std::vector<std::pair<size_t, std::vector<value::Value>>> expand_at,
         const std::vector<pie::expr::ExprPtr>& args,
         const size_t args_size,
         ScopeGuard& sg,
@@ -2058,7 +2060,7 @@ public:
         const size_t F = P - defaults.size();  // first defaulted param
         const bool has_variadic = pos_variadic_index.has_value();
         const auto v = has_variadic ? *pos_variadic_index : P;
-        // );
+
 
         const size_t slots         = P - has_variadic; // non-variadic params
         const size_t variadic_size = has_variadic and args_size > slots ? args_size - slots : 0;
@@ -2066,12 +2068,9 @@ public:
         const bool   variadic_uses_default =
             not currying and has_variadic and v >= F and variadic_size == 0 and k <= v;
 
-        // assert(k <= slots && "too many arguments; closureCall should have caught this");
-        // assert((not currying or variadic_size == 0) && "currying never reaches the variadic's pack");
 
 
-        auto next = makeArgCursor(args, expand_at);
-
+        auto next = makeArgCursor(args);
 
         auto resolveParamType = [this](const expr::Closure& func, const size_t p, type::TypePtr& type, value::Environment& args_env) {
             if (findType(func, p, type)) {
@@ -2186,7 +2185,6 @@ public:
         const expr::Call *call,
         const expr::Closure& func,
         std::vector<expr::ExprPtr> defaults,
-        std::vector<std::pair<size_t, std::vector<value::Value>>> expand_at,
         std::vector<expr::ExprPtr> args,
         const size_t args_size
     );
@@ -2194,12 +2192,7 @@ public:
 
 
 
-    ValueType closureCall(
-        const expr::Call *call,
-        expr::Closure func,
-        std::vector<pie::expr::ExprPtr> args,
-        std::vector<std::pair<size_t, std::vector<value::Value>>> expand_at
-    );
+    ValueType closureCall(const expr::Call *call, expr::Closure func, std::vector<pie::expr::ExprPtr> args);
 
 
 
@@ -2246,11 +2239,7 @@ public:
 
 
 
-    std::vector<value::Value> expandArgs(
-        const std::vector<expr::ExprPtr>& args,
-        std::vector<std::pair<size_t, std::vector<value::Value>>> expand_at
-    );
-
+    std::vector<value::Value> expandArgs(const std::vector<expr::ExprPtr>& args);
 
 
 
@@ -2258,21 +2247,14 @@ public:
     value::Value evaluateBuiltin(
         const expr::Call *call,
         std::vector<expr::ExprPtr> args,
-        std::vector<std::pair<size_t, std::vector<value::Value>>> expand_at,
-        std::unordered_map<std::string, expr::ExprPtr> named_args,
+        std::vector<std::pair<std::string, expr::ExprPtr>> named_args,
         value::BuiltinFunction func
     );
 
 
-    value::Value builtinPrint(
-        std::vector<expr::ExprPtr> args,
-        std::vector<std::pair<size_t, std::vector<value::Value>>> expand_at,
-        std::unordered_map<std::string, expr::ExprPtr> named_args
-    );
-
+    value::Value builtinPrint(std::vector<expr::ExprPtr> args, NamedArgs named_args);
 
     value::Value builtinConcat(std::vector<expr::ExprPtr> args);
-
 
     value::Value defer(const expr::Call *call, std::vector<expr::ExprPtr> args);
 
@@ -2281,8 +2263,7 @@ public:
     #if not WEB_PIE
     value::Value ffiCall(
         const expr::Call *call,
-        std::vector<expr::ExprPtr> args,
-        std::vector<std::pair<size_t, std::vector<value::Value>>> expand_at
+        std::vector<expr::ExprPtr> args
     );
     #endif
 

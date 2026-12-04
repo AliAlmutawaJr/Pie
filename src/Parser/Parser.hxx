@@ -1785,7 +1785,7 @@ public:
     expr::ExprPtr call(expr::ExprPtr left) {
         using enum token::TokenKind;
 
-        std::unordered_map<std::string, expr::ExprPtr> named_args;
+        std::vector<std::pair<std::string, expr::ExprPtr>> named_args;
         std::vector<expr::ExprPtr> args;
 
         if (not match(R_PAREN)) { // while not closing the paren for the call
@@ -1801,12 +1801,13 @@ public:
 
                     // if (not type::shouldReassign(ass->type)) util::error<except::SyntaxError>("Can't have type annotation for named arguments: " + ass->stringify());
 
-                    const auto name = arg->stringify();
-                    if (std::ranges::find_if(named_args, [&name] (auto&& a) { return a.first == name; }) != named_args.end())
-                        util::error("Named parameter '" + name + "' passed more than once");
+                    // const auto name = arg->stringify();
+                    // if (std::ranges::find_if(named_args, [&name] (auto&& a) { return a.first == name; }) != named_args.end())
+                    //     util::error("Named parameter '" + name + "' passed more than once");
 
                     // named_args[std::move(name)] = std::move(expr);
-                    named_args.insert({std::move(name), std::move(expr)});
+                    // named_args.insert({std::move(name), std::move(expr)});
+                    named_args.emplace_back(arg->stringify(), std::move(expr));
                 }
                 else if (match(ELLIPSIS)) {
                     arg = std::make_shared<expr::Expansion>(std::move(arg));

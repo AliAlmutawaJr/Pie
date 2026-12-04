@@ -1197,6 +1197,7 @@ Visitor::ValueType Visitor::staticAccess(const type::Class& cls, const std::stri
     return {value, type};
 }
 
+
 Visitor::ValueType Visitor::enumAccess(const type::Enum& enm, const std::string& name) {
     const auto& found = std::ranges::find_if(
         enm.variants,
@@ -2730,36 +2731,37 @@ Visitor::ValueType Visitor::operator()(const expr::Call *call) {
     const auto args = call->args;
 
 
-    // for pack expansions at call site (there could be multiple of em)
-    // i.e: func(args1..., "Hi", "hello", args2..., args3...).
-    // we MUST expand before doing anything else
-    // so that we can know if this is gonna be a
-    // full function call or a curried call
-    // if we can get the length of the pack before expanding it
-    // the problem will be solved, and we'll even be able to allow
-    // packs of syntax type: ...Syntax
-    // for now, this is a hard problem for me
-    // ===== ^^^ old ==== vvv new
-    // so now that I added `Syntax` literals..
-    // this problem is mostly solved?
-    // but I still don't know if I wanna add implicit syntax or not
-    // ===== ^^^ new old ==== vvv new new
-    // I added implicit syntax
-    // not sure how that affects this...:)
-    // I am not schizophrenic
-    // ==== ^^^ old new old ==== vvv new new new
-    // I added a method `expandArgs`. Use it for every future reference + refactor this code :))
-    std::vector<std::pair<size_t, std::vector<value::Value>>> expand_at;
-    for (size_t i{}; i < args.size(); ++i) {
-        if (const auto expand = dynamic_cast<const expr::Expansion*>(args[i].get())) {
-            const value::Value pack = std::visit(*this, expand->pack->variant()).value;
+    // // for pack expansions at call site (there could be multiple of em)
+    // // i.e: func(args1..., "Hi", "hello", args2..., args3...).
+    // // we MUST expand before doing anything else
+    // // so that we can know if this is gonna be a
+    // // full function call or a curried call
+    // // if we can get the length of the pack before expanding it
+    // // the problem will be solved, and we'll even be able to allow
+    // // packs of syntax type: ...Syntax
+    // // for now, this is a hard problem for me
+    // // ===== ^^^ old ==== vvv new
+    // // so now that I added `Syntax` literals..
+    // // this problem is mostly solved?
+    // // but I still don't know if I wanna add implicit syntax or not
+    // // ===== ^^^ new old ==== vvv new new
+    // // I added implicit syntax
+    // // not sure how that affects this...:)
+    // // I am not schizophrenic
+    // // ==== ^^^ old new old ==== vvv new new new
+    // // I added a method `expandArgs`. Use it for every future reference + refactor this code :))
+    // std::vector<std::pair<size_t, std::vector<value::Value>>> expand_at;
+    // for (size_t i{}; i < args.size(); ++i) {
+    //     if (const auto expand = dynamic_cast<const expr::Expansion*>(args[i].get())) {
+    //         const value::Value pack = std::visit(*this, expand->pack->variant()).value;
 
-            if (not std::holds_alternative<value::Pack>(pack))
-                util::error("Expansion applied on a non-pack variable: " + args[i]->stringify());
+    //         if (not std::holds_alternative<value::Pack>(pack))
+    //             util::error("Expansion applied on a non-pack variable: " + args[i]->stringify());
 
-            expand_at.push_back({i, get<value::Pack>(pack)->values});
-        }
-    }
+    //         expand_at.push_back({i, get<value::Pack>(pack)->values});
+    //     }
+    // }
+
 
 
     auto [var, type] = std::visit(*this, call->func->variant());
@@ -2769,7 +2771,6 @@ Visitor::ValueType Visitor::operator()(const expr::Call *call) {
         auto value = evaluateBuiltin(
             call, 
             std::move(args),
-            std::move(expand_at),
             std::move(call)->named_args,
             std::move(get<value::BuiltinFunction>(var))
         );
@@ -2779,23 +2780,19 @@ Visitor::ValueType Visitor::operator()(const expr::Call *call) {
     }
 
     if (std::holds_alternative<type::TypePtr>(var)) {
-        // todo
-        if (not call->named_args.empty()) util::error("");
-
         return {constructorCall(call, var), get<type::TypePtr>(var)};
-        // return {constructorCall(call, var), var};
     }
 
 
     if (std::holds_alternative<expr::Closure>(var)) {
-        return closureCall(call, get<expr::Closure>(std::move(var)), std::move(args), std::move(expand_at));
+        return closureCall(call, get<expr::Closure>(std::move(var)), std::move(args));
     }
 
 
     if (std::holds_alternative<value::Object>(var)) {
         const auto& obj = get<value::Object>(var);
         if (const auto callable = objectIsCallable(obj); callable) {
-            return closureCall(call, get<expr::Closure>(*std::move(callable)), std::move(args), std::move(expand_at));
+            return closureCall(call, get<expr::Closure>(*std::move(callable)), std::move(args));
         }
     }
 
@@ -2889,18 +2886,6 @@ void Visitor::narrowClosureType(expr::Closure& closure, const type::Func& declar
     closure.type.ret = declared.ret;
 }
 
-size_t Visitor::argsSize(
-    const std::vector<pie::expr::ExprPtr>& args,
-    const std::vector<std::pair<size_t, std::vector<value::Value>>>& expand_at
-) {
-    return args.size()
-    + std::ranges::fold_left( // plus the expansions
-        expand_at, 
-        size_t{}, 
-        [] (const auto& acc, const auto& elt) { return acc + elt.second.size(); }
-    ) 
-    - expand_at.size(); // minus redundant packs (already expanded)
-}
 
 bool Visitor::isSyntaxParam(const expr::Closure::Param& sid) {
     return std::holds_alternative<expr::Closure::RegularParam>(sid)
@@ -3003,11 +2988,39 @@ void Visitor::bindNamedArgs(const expr::Call* call, const expr::Closure& func, v
     }
 }
 
+
+std::pair<std::vector<std::pair<expr::Closure::Param, type::TypePtr>>, std::optional<size_t>> Visitor::positionalParams(
+    const std::vector<expr::Closure::Param>& params,
+    const std::vector<type::TypePtr>& params_types,
+    const std::optional<size_t> variadic_index,
+    // auto named_args, // copy since we erase from it
+    std::vector<std::pair<std::string, expr::ExprPtr>> named_args,
+    const size_t pos_only // the first `pos_only` params can't be named.
+) {
+    std::vector<std::pair<expr::Closure::Param, type::TypePtr>> pos_params;
+    std::optional<size_t> pos_variadic;
+
+    for (size_t i{}; i < params.size(); ++i) {
+        const auto& param = params[i];
+
+        // patterns are always positional
+        if (i >= pos_only and std::holds_alternative<expr::Closure::RegularParam>(param)) {
+            if (eraseNamed(named_args, get<expr::Closure::RegularParam>(param).expr->stringify())) continue;
+        }
+
+        // apparently this is false when nullopt
+        if (i == variadic_index) pos_variadic = pos_params.size();
+        pos_params.emplace_back(param, params_types[i]);
+    }
+
+    return {std::move(pos_params), pos_variadic};
+}
+
+
 Visitor::ValueType Visitor::partialApplication(
     const expr::Call *call,
     const expr::Closure& func,
     std::vector<expr::ExprPtr> defaults,
-    std::vector<std::pair<size_t, std::vector<value::Value>>> expand_at,
     std::vector<expr::ExprPtr> args,
     const size_t args_size
 ) {
@@ -3076,8 +3089,9 @@ Visitor::ValueType Visitor::partialApplication(
     for (const auto& [param, type, def] : std::views::zip(func.kw_params, func.type.kw_params, func.kw_defaults)) {
         if (
             std::holds_alternative<expr::Closure::RegularParam>(param)
-            and // already bound by named arg?
-            call->named_args.contains(get<expr::Closure::RegularParam>(param).expr->stringify())
+            // already bound by named arg?
+            // call->named_args.contains(get<expr::Closure::RegularParam>(param).expr->stringify())
+            and isNamed(call->named_args, get<expr::Closure::RegularParam>(param).expr->stringify())
         )
             continue;
 
@@ -3121,7 +3135,6 @@ Visitor::ValueType Visitor::partialApplication(
         std::move(pos_params),
         std::move(pos_variadic_index),
         std::move(defaults),
-        std::move(expand_at),
         args,
         args_size,
         sg,
@@ -3137,8 +3150,7 @@ Visitor::ValueType Visitor::partialApplication(
 Visitor::ValueType Visitor::closureCall(
     const expr::Call *call,
     expr::Closure func,
-    std::vector<pie::expr::ExprPtr> args,
-    std::vector<std::pair<size_t, std::vector<value::Value>>> expand_at
+    std::vector<pie::expr::ExprPtr> args
 ) {
     if (func.self) selves.push_back(*func.self);
     util::Deferred d1{[this, cond = static_cast<bool>(func.self)] { if (cond) selves.pop_back(); }};
@@ -3191,7 +3203,17 @@ Visitor::ValueType Visitor::closureCall(
 
 
 
-    const size_t args_size = argsSize(args, expand_at);
+    const size_t args_size = [this, &args] {
+        const auto expand_at = expandWhere(args);
+
+        return args.size()
+        + std::ranges::fold_left( // plus the expansions
+            expand_at,
+            size_t{}, 
+            [] (const auto& acc, const auto& elt) { return acc + elt.second.size(); }
+        ) 
+        - expand_at.size(); // minus redundant packs (already expanded)
+    }();
 
     const bool is_variadic = func.variadic_index.has_value();
     const size_t variadic_index = func.variadic_index.value_or(func.type.params.size());
@@ -3199,7 +3221,8 @@ Visitor::ValueType Visitor::closureCall(
         is_variadic
         and variadic_index >= func.pos_params.size()
         and std::holds_alternative<expr::Closure::RegularParam>(func.params[variadic_index])
-        and call->named_args.contains(get<expr::Closure::RegularParam>(func.params[variadic_index]).expr->stringify());
+        and isNamed(call->named_args, get<expr::Closure::RegularParam>(func.params[variadic_index]).expr->stringify());
+        // and call->named_args.contains(get<expr::Closure::RegularParam>(func.params[variadic_index]).expr->stringify());
 
     const bool is_positional_variadic = is_variadic and not variadic_is_named;
     const bool variadic_is_defaulted  =
@@ -3208,10 +3231,13 @@ Visitor::ValueType Visitor::closureCall(
 
 
     size_t named_positional {};
-    for (const auto& param : func.params | std::views::drop(func.pos_params.size()))
+    for (
+        auto named_args = call->named_args;
+        const auto& param : func.params | std::views::drop(func.pos_params.size())
+    )
         named_positional +=
             std::holds_alternative<expr::Closure::RegularParam>(param)
-            and call->named_args.contains(get<expr::Closure::RegularParam>(param).expr->stringify());
+            and eraseNamed(named_args, get<expr::Closure::RegularParam>(param).expr->stringify());
 
 
     //                                             vvvvvvvvvvvvvvvv was -> call->named_args.size()
@@ -3228,17 +3254,16 @@ Visitor::ValueType Visitor::closureCall(
         // removed named arguments that are before of default values (positional-only ones can't be named)
         for (size_t i = func.pos_params.size(); i < args_before_defaults; ++i) {
             if (not std::holds_alternative<expr::Closure::RegularParam>(func.params[i])) continue;
-            named_args.erase(get<expr::Closure::RegularParam>(func.params[i]).expr->stringify());
+            eraseNamed(named_args, get<expr::Closure::RegularParam>(func.params[i]).expr->stringify());
         }
 
         for (size_t i = args_before_defaults; i < func.params.size(); ++i) {
             const auto& param = func.params[i];
 
             if (
-                i >= func.pos_params.size() and
-                std::holds_alternative<expr::Closure::RegularParam>(param) and
-                // erase returns how many it removed
-                named_args.erase(get<expr::Closure::RegularParam>(param).expr->stringify())
+                i >= func.pos_params.size()
+                and std::holds_alternative<expr::Closure::RegularParam>(param)
+                and eraseNamed(named_args, get<expr::Closure::RegularParam>(param).expr->stringify())
             ) continue;
 
             new_defaults.push_back(func.defaults[i - args_before_defaults]);
@@ -3260,8 +3285,10 @@ Visitor::ValueType Visitor::closureCall(
         [call] (const auto& p) {
             const auto& [param, def] = p;
 
-            return not def and std::holds_alternative<expr::Closure::RegularParam>(param)
-                and not call->named_args.contains(get<expr::Closure::RegularParam>(param).expr->stringify());
+            return
+                not def
+                and std::holds_alternative<expr::Closure::RegularParam>(param)
+                and not isNamed(call->named_args, get<expr::Closure::RegularParam>(param).expr->stringify());
         }
     );
 
@@ -3271,7 +3298,6 @@ Visitor::ValueType Visitor::closureCall(
             call,
             func,
             std::move(new_defaults),
-            std::move(expand_at),
             std::move(args),
             args_size
         );
@@ -3299,7 +3325,6 @@ Visitor::ValueType Visitor::closureCall(
         std::move(pos_params),
         pos_variadic_index,
         std::move(new_defaults),
-        std::move(expand_at),
         args,
         args_size,
         sg,
@@ -3329,7 +3354,7 @@ Visitor::ValueType Visitor::closureCall(
     for (const auto& [param, type, def] : std::views::zip(func.kw_params, func.type.kw_params, func.kw_defaults)) {
         if (
             std::holds_alternative<expr::Closure::RegularParam>(param)
-            and call->named_args.contains(get<expr::Closure::RegularParam>(param).expr->stringify())
+            and isNamed(call->named_args, get<expr::Closure::RegularParam>(param).expr->stringify())
         ) continue; // bound by name
 
         from_defaults.emplace_back(declaredAt(param), &param, type, def);
@@ -3478,9 +3503,11 @@ void Visitor::initializeRestOfMembers(
     }
 }
 
+
 value::Value Visitor::constructClass(const expr::Call *call, const type::TypePtr& type) {
     auto *cls = dynamic_cast<const type::Class*>(type.get())->cls.get();
 
+    auto expanded = expandArgs(call->args);
 
     // if (call->args.size() > cls->blueprint->fields.size())
     //     util::error("Too many arguments passed to constructor of class: " + stringify(type) + "\nin constructor call:\n" + call->stringify());
@@ -3937,10 +3964,21 @@ bool Visitor::isBuiltin(const std::string_view func) const {
     return false;
 }
 
-std::vector<value::Value> Visitor::expandArgs(
-    const std::vector<expr::ExprPtr>& args,
-    std::vector<std::pair<size_t, std::vector<value::Value>>> expand_at
-) {
+std::vector<value::Value> Visitor::expandArgs(const std::vector<expr::ExprPtr>& args) {
+
+    std::vector<std::pair<size_t, std::vector<value::Value>>> expand_at;
+    for (size_t i{}; i < args.size(); ++i) {
+        if (const auto expand = dynamic_cast<const expr::Expansion*>(args[i].get())) {
+            const value::Value pack = std::visit(*this, expand->pack->variant()).value;
+
+            if (not std::holds_alternative<value::Pack>(pack))
+                util::error("Expansion applied on a non-pack variable: " + args[i]->stringify());
+
+            expand_at.push_back({i, get<value::Pack>(pack)->values});
+        }
+    }
+
+
     std::vector<value::Value> values;
 
     for(size_t i{}, curr{}; auto& arg : args) {
@@ -3959,8 +3997,7 @@ std::vector<value::Value> Visitor::expandArgs(
 value::Value Visitor::evaluateBuiltin(
     const expr::Call *call,
     std::vector<expr::ExprPtr> args,
-    std::vector<std::pair<size_t, std::vector<value::Value>>> expand_at,
-    std::unordered_map<std::string, expr::ExprPtr> named_args,
+    std::vector<std::pair<std::string, expr::ExprPtr>> named_args,
     value::BuiltinFunction func
 ) {
     using std::operator""sv;
@@ -4012,6 +4049,8 @@ value::Value Visitor::evaluateBuiltin(
 
 
     if (name == "defer") {
+        auto expand_at = expandWhere(args);
+
         if (not expand_at.empty()) util::error("Cannot expand arguments inside call to `__builtin_defer`: " + call->stringify());
 
         return defer(call, std::move(args));
@@ -4104,7 +4143,7 @@ value::Value Visitor::evaluateBuiltin(
     */
     // would be nice if the system above could be done for member functions on premitive types (Int, Double, String, etc...)
     if (name == "print") {
-        return builtinPrint(std::move(args), std::move(expand_at), std::move(named_args));
+        return builtinPrint(std::move(args), std::move(named_args));
     }
 
     if (name == "concat") {
@@ -4114,7 +4153,7 @@ value::Value Visitor::evaluateBuiltin(
     // // runs some text as code: {true, its value}, or {false, the error} when it doesn't parse or fails.
     // // for code that changes while the program runs, like a code box someone types into
     if (name == "run") {
-        auto expanded = expandArgs(args, std::move(expand_at));
+        auto expanded = expandArgs(args);
         arity_check(1, expanded);
         if (not std::holds_alternative<std::string>(expanded[0])) util::error("`__builtin_run` requires a string as input");
 
@@ -4152,7 +4191,7 @@ value::Value Visitor::evaluateBuiltin(
 
     #if not WEB_PIE
     if (name == "ffi_call") {
-        return ffiCall(call, std::move(args), std::move(expand_at));
+        return ffiCall(call, std::move(args));
     }
     #endif
 
@@ -4185,7 +4224,7 @@ value::Value Visitor::evaluateBuiltin(
     };
 
     if (std::ranges::find(nullary_funcs, name) != nullary_funcs.end()) {
-        auto expanded = expandArgs(args, std::move(expand_at));
+        auto expanded = expandArgs(args);
         arity_check(0, expanded);
 
         if (name == "argv") return value::makeList(
@@ -4284,7 +4323,7 @@ value::Value Visitor::evaluateBuiltin(
 
 
     if (std::ranges::find(unary_funcs, name) != unary_funcs.end()) {
-        auto expanded = expandArgs(args, std::move(expand_at));
+        auto expanded = expandArgs(args);
         arity_check(1, expanded);
 
 
@@ -4372,7 +4411,7 @@ value::Value Visitor::evaluateBuiltin(
     };
 
     if (std::ranges::find(binary_funcs, name) != binary_funcs.end()) {
-        auto expanded = expandArgs(args, std::move(expand_at));
+        auto expanded = expandArgs(args);
         arity_check(2, expanded);
 
         const auto& value1 = expanded[0];
@@ -4417,7 +4456,7 @@ value::Value Visitor::evaluateBuiltin(
     };
 
     if (std::ranges::find(trinary_funcs, name) != trinary_funcs.end()) {
-        auto expanded = expandArgs(args, std::move(expand_at));
+        auto expanded = expandArgs(args);
         arity_check(3, expanded);
 
         if (name == "set"      ) return builtins::funcs::call<"set"      >({expanded[0], expanded[1], expanded[2]}, this);
@@ -4457,7 +4496,7 @@ value::Value Visitor::evaluateBuiltin(
 
 
     if (name == "reply") {
-        auto expanded = expandArgs(args, std::move(expand_at));
+        auto expanded = expandArgs(args);
         arity_check(4, expanded);
         return builtins::funcs::call<"reply">({expanded[0], expanded[1], expanded[2], expanded[3]}, this);
     }
@@ -4479,7 +4518,7 @@ value::Value Visitor::evaluateBuiltin(
 
 
     if (name == "str_slice") {
-        auto expanded = expandArgs(args, std::move(expand_at));
+        auto expanded = expandArgs(args);
         arity_check(4, expanded);
         const auto& value1   = expanded[0];
         const auto& start_v  = expanded[1];
@@ -4529,12 +4568,7 @@ value::Value Visitor::evaluateBuiltin(
     util::error("Calling a builtin function that doesn't exist: __builtin_" + name);
 }
 
-value::Value Visitor::builtinPrint(
-    std::vector<expr::ExprPtr> args,
-    std::vector<std::pair<size_t, std::vector<value::Value>>> expand_at,
-    std::unordered_map<std::string, expr::ExprPtr> named_args
-) {
-    // if (args.empty()) util::error("'print' requires at least 1 positional argument passed!");
+value::Value Visitor::builtinPrint(std::vector<expr::ExprPtr> args, NamedArgs named_args) {
 
     using std::operator""sv;
     const auto allowed_named_params = {"sep"sv, "end"sv, "show_hidden"sv};
@@ -4544,14 +4578,14 @@ value::Value Visitor::builtinPrint(
             util::error("Can only have the named argument `end`, `sep`, or `show_hidden` in call to '__builtin_print': found '" + name + "'!");
 
 
-    const auto sep =
-        named_args.contains("sep") ?
-            std::visit(*this, named_args.at("sep")->variant()).value : " ";
+    const auto found_sep = std::ranges::find_if(named_args, [] (const auto& pair) { return pair.first == "sep"; });
+    const auto sep = found_sep != named_args.cend() ? std::visit(*this, found_sep->second->variant()).value : " ";
 
     const auto show_hidden = [&] {
-        if (not named_args.contains("show_hidden")) return false;
+        const auto found = std::ranges::find_if(named_args, [] (const auto& pair) { return pair.first == "show_hidden"; });
+        if (found == named_args.cend()) return false;
 
-        auto flag = std::visit(*this, named_args.at("show_hidden")->variant()).value;
+        auto flag = std::visit(*this, found->second->variant()).value;
         if (not std::holds_alternative<bool>(flag))
             util::error("`__builtin_print` requires named argument `show_hidden` to be a boolean. Got: " + value::stringify(flag));
 
@@ -4561,32 +4595,20 @@ value::Value Visitor::builtinPrint(
     constexpr bool no_newline = false;
 
     std::optional<value::Value> separator;
-    value::Value ret;
-    for(size_t i{}, curr{}; auto& arg : args) {
-        if (curr < expand_at.size() and i++ == expand_at[curr].first) {
-            for (const auto& e : expand_at[curr++].second) {
-                if (separator) print(*separator, no_newline);
+    const auto expanded_args = expandArgs(args);
+    for(const auto& arg : expanded_args) {
+        if (separator) print(*separator, no_newline, show_hidden);
 
-                print(e, no_newline, show_hidden);
+        print(arg, no_newline, show_hidden);
 
-                if (not separator) separator = sep;
-            }
-        }
-        else {
-            if (separator) print(*separator, no_newline, show_hidden);
-
-            ret = std::visit(*this, arg->variant()).value;
-            print(ret, no_newline, show_hidden);
-
-            if (not separator) separator = sep;
-        }
+        if (not separator) separator = sep;
     }
 
-    if (named_args.contains("end"))
-            print(std::visit(*this, named_args.at("end")->variant()).value, no_newline);
+    const auto found_end = std::ranges::find_if(named_args, [] (const auto& pair) { return pair.first == "end"; });
+    if (found_end != named_args.cend()) print(std::visit(*this, found_end->second->variant()).value, no_newline);
     else puts(""); // print the new line in the end.
 
-    return ret;
+    return expanded_args.size();
 }
 
 value::Value Visitor::builtinConcat(std::vector<expr::ExprPtr> args) {
@@ -4657,11 +4679,10 @@ value::Value Visitor::defer(const expr::Call *call, std::vector<expr::ExprPtr> a
 
 value::Value Visitor::ffiCall(
     const expr::Call *call,
-    std::vector<expr::ExprPtr> args,
-    std::vector<std::pair<size_t, std::vector<value::Value>>> expand_at
+    std::vector<expr::ExprPtr> args
 ) {
     // const auto args_size = argsSize(args, expand_at);
-    const auto expanded_args = expandArgs(std::move(args), std::move(expand_at));
+    const auto expanded_args = expandArgs(std::move(args));
     if (expanded_args.size() < 2) util::error("`__builtin_call` requires the symbol name and the CIF!");
 
     if (not std::holds_alternative<value::Address>(expanded_args[0]))

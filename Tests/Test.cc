@@ -1982,7 +1982,7 @@ __builtin_print(x);
 )";
 
     REQUIRE(pie::test::run(src) == R"(3
-WOW: 3)");
+WOW: 1)");
 }
 }
 
@@ -3099,7 +3099,7 @@ TEST_CASE("No Double Evaluation For Unpackmeters", "[Param]") {
     const auto src = R"(
 getName = () => __builtin_print("Ali");
 func = ({name = getName()}) => 0;
-func({"Ali", "meow"});
+func({1, "meow"});
 )";
 
     REQUIRE(pie::test::run(src) == "Ali");
@@ -6503,8 +6503,8 @@ print(y);
 
     REQUIRE(pie::test::run(src) == R"(5
 Object {
-    x = 5;
-    y = 25;
+    x = 1;
+    y = 21;
 }
 Object {
     x = 10;

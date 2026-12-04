@@ -1,11 +1,12 @@
 #include "Value.hxx"
-#include "Type/Type.hxx"
 
 #include <string>
 #include <utility>
 #include <variant>
 #include <unordered_set>
 
+#include "../Type/Type.hxx"
+#include "../Utils/utils.hxx"
 
 
 namespace pie {

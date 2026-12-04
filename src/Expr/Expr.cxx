@@ -1,5 +1,10 @@
 #include "Expr.hxx"
 
+#include <algorithm>
+#include <ranges>
+
+#include "../Utils/utils.hxx"
+
 namespace pie::expr {
 
 
@@ -21,6 +26,8 @@ ExprPtr fill(const ExprPtr& e, const Fillings& fillings) {
     return spliced ? spliced : e;
 }
 
+
+
 Num::Num(std::string n, util::SourceSpan sp) noexcept : Expr{std::move(sp)}, num{std::move(n)} { }
 
 std::string Num::stringify(const size_t) const { return num; }
@@ -33,6 +40,9 @@ bool Num::matches(Expr* code, Captures&) const {
 bool Num::involvesName(const std::string_view sv) const { return sv == stringify(); }
 
 Node Num::variant() { return this; }
+
+
+
 
 Bool::Bool(const bool b, util::SourceSpan sp) noexcept : Expr{std::move(sp)}, boolean{b} { }
 
@@ -47,6 +57,9 @@ bool Bool::involvesName(const std::string_view sv) const { return sv == stringif
 
 Node Bool::variant() { return this; }
 
+
+
+
 String::String(std::string s, util::SourceSpan sp) noexcept : Expr{std::move(sp)} , str{std::move(s)} {}
 
 std::string String::stringify(const size_t) const { return '"' + str + '"'; }
@@ -59,6 +72,9 @@ bool String::matches(Expr* code, Captures&) const {
 bool String::involvesName(const std::string_view sv) const { return sv == stringify(); }
 
 Node String::variant() { return this; }
+
+
+
 
 FString::FString(std::string s, std::vector<std::pair<size_t, ExprPtr>> es, util::SourceSpan sp) noexcept
 : Expr{std::move(sp)}, str{std::move(s)}, exprs{std::move(es)} { }
@@ -103,6 +119,10 @@ ExprPtr FString::fillWith(const Fillings& fillings) const {
 
 Node FString::variant() { return this; }
 
+
+
+
+
 Name::Name(std::string n, util::SourceSpan sp) noexcept : Expr{std::move(sp)}, name{std::move(n)} { }
 
 std::string Name::stringify(const size_t) const { return name; }
@@ -115,6 +135,10 @@ bool Name::matches(Expr* code, Captures&) const {
 bool Name::involvesName(const std::string_view sv) const { return sv == stringify(); }
 
 Node Name::variant() { return this; }
+
+
+
+
 
 List::List(std::vector<ExprPtr> elts, util::SourceSpan sp) noexcept : Expr{std::move(sp)}, elements{std::move(elts)} { }
 
@@ -150,6 +174,10 @@ ExprPtr List::fillWith(const Fillings& fillings) const {
 }
 
 Node List::variant() { return this; }
+
+
+
+
 
 Map::Map(std::vector<std::pair<ExprPtr, ExprPtr>> elts, util::SourceSpan sp) noexcept : Expr{std::move(sp)}, items{std::move(elts)} { }
 
@@ -197,6 +225,10 @@ ExprPtr Map::fillWith(const Fillings& fillings) const {
 
 Node Map::variant() { return this; }
 
+
+
+
+
 Tuple::Tuple(std::vector<ExprPtr> elts, util::SourceSpan sp) noexcept : Expr{std::move(sp)}, elts{std::move(elts)} { }
 
 std::string Tuple::stringify(const size_t indent) const {
@@ -234,6 +266,10 @@ ExprPtr Tuple::fillWith(const Fillings& fillings) const {
 }
 
 Node Tuple::variant() { return this; }
+
+
+
+
 
 Expansion::Expansion(ExprPtr p, util::SourceSpan sp) noexcept : Expr{std::move(sp)}, pack{std::move(p)} { }
 
@@ -1963,7 +1999,11 @@ ExprPtr OpCall::fillWith(const Fillings& fillings) const {
 
 Node OpCall::variant() { return this; }
 
-Call::Call(ExprPtr function, std::unordered_map<std::string, ExprPtr> named, std::vector<ExprPtr> pos, util::SourceSpan sp) noexcept
+
+
+
+
+Call::Call(ExprPtr function, std::vector<std::pair<std::string, ExprPtr>> named, std::vector<ExprPtr> pos, util::SourceSpan sp) noexcept
 :
 Expr{std::move(sp)},
 func{std::move(function)},
@@ -2004,10 +2044,18 @@ bool Call::matches(Expr* code, Captures& captures) const {
     if (not sequenceMatches(args, that->args, captures)) return false;
 
 
-    for (const auto& [name, mine] : named_args) {
-        const auto it = that->named_args.find(name);
-        if (it == that->named_args.end() or not mine->matches(it->second.get(), captures)) return false;
+    // for (const auto& [name, mine] : named_args) {
+    //     const auto it = that->named_args.find(name);
+    //     if (it == that->named_args.end() or not mine->matches(it->second.get(), captures)) return false;
+    // }
+    for (const auto& [mine, theirs] : std::views::zip(named_args, that->named_args)) {
+        if (
+            mine.first != theirs.first or
+            not mine.second->matches(theirs.second.get(), captures)
+        )
+            return false;
     }
+
 
     return true;
 }
