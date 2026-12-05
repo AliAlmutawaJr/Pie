@@ -13,7 +13,6 @@
 #include <iterator>
 #include <memory>
 #include <utility>
-#include <limits>
 #include <concepts>
 #include <type_traits>
 
@@ -32,19 +31,11 @@
 
 #include "../Declarations.hxx"
 #include "../Utils/utils.hxx"
-#include "../Diagnostic/Exceptions.hxx"
-#include "../Diagnostic/Sources.hxx"
 #include "../Lex/Token.hxx"
-#include "../Lex/Lexer.hxx"
 #include "../Analysis/SemanticalAnalysis.hxx"
-#include "../Builtins/Builtins.hxx"
 #include "../Expr/Expr.hxx"
-#include "../Parser/Parser.hxx"
 #include "../Value/Value.hxx"
 #include "../Type/Type.hxx"
-#include "../Builtins/ConstexprLookup.hxx"
-#include "../Builtins/BuiltinFunctions.hxx"
-#include "TreeMaker.hxx"
 
 
 
@@ -303,10 +294,10 @@ public:
             if (selves.empty())
                 util::error("Can't use 'self' outside of class scope: " + expr_str()); // shouldn't happen anyway
 
-            if (not checkMemberInThisObject(acc->name))
-                util::error("Name '" + acc->name + "' not found in object '" + acc->var->stringify() + "' in assignment: " + expr_str());
+            if (not checkMemberInThisObject(acc->member->stringify()))
+                util::error("Name '" + acc->member->stringify() + "' not found in object '" + acc->var->stringify() + "' in assignment: " + expr_str());
 
-            return changeThis(acc->name, value);
+            return changeThis(acc->member->stringify(), value);
         }
 
 
@@ -317,9 +308,9 @@ public:
         const auto& obj = get<value::Object>(left);
 
         const auto& found = std::ranges::find_if(obj.second->members,
-            [name = acc->name] (const auto& member) { return get<expr::Name>(member).name == name; }
+            [name = acc->member->stringify()] (const auto& member) { return get<expr::Name>(member).name == name; }
         );
-        if (found == obj.second->members.end()) util::error("In unpackment '" + expr_str() + "', Name '" + acc->name + "' doesn't exist in object: " + stringify(obj));
+        if (found == obj.second->members.end()) util::error("In unpackment '" + expr_str() + "', Name '" + acc->member->stringify() + "' doesn't exist in object: " + stringify(obj));
 
 
         const type::TypePtr& type = get<type::TypePtr>(*found);

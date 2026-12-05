@@ -51,6 +51,76 @@
 .: .: std::print(l);
 */
 
+TEST_CASE("Universal Access", "[Class]") {
+{
+    const auto src = R"PIE(
+infix + = (_, _) => _;
+
+C = class {
+    1 + 2 = "hi";
+};
+
+c = C(C("woo"));
+__builtin_print(c.{1 + 2}.{1 + 2});
+)PIE";
+
+    REQUIRE(pie::test::run(src) == "woo");
+}
+}
+
+
+TEST_CASE("Repeated Named Arguments", "[Param]") {
+{
+    const auto src = R"PIE(
+f = (; a, a) => __builtin_print(a);
+g = f(a = 1);
+g(a = 2);
+f(a = 1, a = 3);
+)PIE";
+
+    REQUIRE(pie::test::run(src) == "2\n3");
+}
+{
+    const auto src = R"PIE(
+func = (a, a, b) => __builtin_print(a, b);
+func(a = 1, a = 2)(5);
+func(a = 1, a = 2, 3);
+)PIE";
+
+    REQUIRE(pie::test::run(src) == "2 5\n2 3");
+}
+{
+    const auto src = R"PIE(
+infix + = (a, b) => __builtin_add(a, b);
+
+C = class { a = 1; b = 2; b: Int = b + 2; };
+c = C(b = 20, b = 30);
+__builtin_print(c);
+)PIE";
+
+    REQUIRE(pie::test::run(src) == R"(Object {
+    a = 1;
+    b = 20;
+    b = 30;
+})");
+}
+}
+
+
+TEST_CASE("Named Arguments for Constructors", "[Class]") {
+{
+    const auto src = R"PIE(
+infix + = (a, b) => __builtin_add(a, b);
+
+C = class { a = 1; b = 2; b: Int = b + 2; };
+c = C(b = 20);
+__builtin_print(c.a);
+)PIE";
+
+    REQUIRE(pie::test::run(src) == "1");
+}
+}
+
 
 TEST_CASE("Enum Construction and Types", "[Enum]") {
     const auto prelude = std::string{R"PIE(

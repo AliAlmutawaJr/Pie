@@ -762,9 +762,9 @@ struct MapComp : Expr {
 
 struct Access : Expr {
     ExprPtr var;
-    std::string name;
+    ExprPtr member;
 
-    Access(ExprPtr v, std::string n, util::SourceSpan sp = {}) noexcept;
+    Access(ExprPtr v, ExprPtr m, util::SourceSpan sp = {}) noexcept;
 
     std::string stringify(const size_t indent = 0) const override;
 

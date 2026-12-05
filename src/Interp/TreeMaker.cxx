@@ -418,7 +418,7 @@ namespace interp {
         return makeObject({
             {"node", "access"},
             {"var", std::visit(*this, acc->var->variant())},
-            {"name", acc->name},
+            {"name", acc->member->stringify()},
         });
     }
 

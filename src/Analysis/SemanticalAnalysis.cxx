@@ -14,7 +14,6 @@
 #include "Diagnostic/Sources.hxx"
 #include "Expr/Expr.hxx"
 #include "../Builtins/Builtins.hxx"
-#include "Utils/Overload.hxx"
 
 
 // potential macro
@@ -693,7 +692,15 @@ void SemanticalAnalysis::operator()(expr::Class *cls) {
         addVar(name.name, name.var_ID);
     }
 
-    for (const auto& [_, type, expr] : cls->fields) {
+
+
+    for (size_t i{}; const auto& [_, type, expr] : cls->fields) {
+        ScopeGuard sg{this};
+
+        // members declared before this one win over later ones with the same name
+        for (const auto& [name, _, __] : cls->fields | std::views::take(i++))
+            addVar(name.name, name.var_ID);
+
         std::visit(*this, expr::Type{type}.variant());
         std::visit(*this, expr->variant());
     }
@@ -757,7 +764,13 @@ void SemanticalAnalysis::operator()(expr::Enum *enumeration) {
         addVar(name.name, name.var_ID);
     }
 
-    for (const auto& [_, type, expr] : enumeration->fields) {
+    for (size_t i{}; const auto& [_, type, expr] : enumeration->fields) {
+        ScopeGuard sg{this};
+
+        // members declared before this one win over later ones with the same name
+        for (const auto& [name, _, __] : enumeration->fields | std::views::take(i++))
+            addVar(name.name, name.var_ID);
+
         std::visit(*this, expr::Type{type}.variant());
         std::visit(*this, expr->variant());
     }

@@ -349,13 +349,19 @@ public:
             case NAME: return infixName(std::move(left), std::move(token));
 
             case DOT: {
-                auto accessee = parseExpr(prec::HIGH_VALUE);
+                expr::ExprPtr accessee;
+
+                if (match(L_BRACE)) {
+                    accessee = parseExpr();
+                    consume(R_BRACE);
+                }
+                else accessee = parseExpr(prec::HIGH_VALUE);
 
                 // maybe this could change and i can allow object.1 + 2. :). Just a thought
-                auto accessee_ptr = dynamic_cast<expr::Name*>(accessee.get());
-                if (not accessee_ptr) util::error<except::SyntaxError>("Can only follow a '.' with a name: " + accessee->stringify());
+                // auto accessee_ptr = dynamic_cast<expr::Name*>(accessee.get());
+                // if (not accessee_ptr) util::error<except::SyntaxError>("Can only follow a '.' with a name: " + accessee->stringify());
 
-                return std::make_shared<expr::Access>(std::move(left), std::move(accessee_ptr)->name);
+                return std::make_shared<expr::Access>(std::move(left), std::move(accessee));
             }
 
 
@@ -757,20 +763,20 @@ public:
         // const so I don't move anymore
         for (const auto& cascader : cascaders) {
             if (auto n = dynamic_cast<expr::Name*>(cascader.get())) {
-                cas.push_back(std::make_shared<expr::Access>(name, n->name));
+                cas.push_back(std::make_shared<expr::Access>(name, cascader));
             }
             else if (auto c = dynamic_cast<expr::Call*>(cascader.get())){
                 if (not dynamic_cast<expr::Name*>(c->func.get()))
                     util::error<except::SyntaxError>("Can only Cascade Access a name: " + c->stringify());
 
-                c->func = std::make_shared<expr::Access>(name, c->func->stringify());
+                c->func = std::make_shared<expr::Access>(name, c->func);
                 cas.push_back(std::move(cascader));
             }
             else if (auto a = dynamic_cast<expr::Assignment*>(cascader.get())) {
                 if (not dynamic_cast<expr::Name*>(a->lhs.get()))
                     util::error<except::SyntaxError>("Can only Cascade Access a name: " + a->lhs->stringify());
 
-                a->lhs = std::make_shared<expr::Access>(name, a->lhs->stringify());
+                a->lhs = std::make_shared<expr::Access>(name, a->lhs);
                 cas.push_back(std::move(cascader));
             }
             else util::error<except::SyntaxError>("Cannot Cascade Access a non-name: " + cascader->stringify());

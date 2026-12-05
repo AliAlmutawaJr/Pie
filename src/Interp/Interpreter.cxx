@@ -1,9 +1,25 @@
 #include "Interpreter.hxx"
 
+
+#include <limits>
+#include <ranges>
+
+#include "TreeMaker.hxx"
+#include "../Utils/utils.hxx"
+#include "../Lex/Lexer.hxx"
+#include "../Analysis/SemanticalAnalysis.hxx"
+#include "../Parser/Parser.hxx"
+#include "../Builtins/Builtins.hxx"
+#include "../Builtins/BuiltinFunctions.hxx"
+#include "../Builtins/ConstexprLookup.hxx"
+#include "../Diagnostic/Exceptions.hxx"
+#include "../Diagnostic/Sources.hxx"
+
+
 #define LAZY(expr) [&] { return expr; }
 
-namespace pie {
-namespace interp {
+
+namespace pie::interp {
 
 void Visitor::setCurrentSpan(util::SourceSpan span) { curr_span = std::move(span); }
 
@@ -724,11 +740,11 @@ Visitor::ValueType Visitor::accessAssign(const expr::Assignment *ass, expr::Acce
         if (selves.empty())
             util::error("Can't use 'self' outside of class scope: " + ass->stringify()); // ~shouldn't happen anyway~ now happens since we have static methods
 
-        if (not checkMemberInThisObject(acc->name))
-            util::error("Name '" + acc->name + "' not found in object '" + acc->var->stringify() + "' in assignment: " + ass->stringify());
+        if (not checkMemberInThisObject(acc->member->stringify()))
+            util::error("Name '" + acc->member->stringify() + "' not found in object '" + acc->var->stringify() + "' in assignment: " + ass->stringify());
 
         const value::Value value = std::visit(*this, ass->rhs->variant()).value;
-        return changeThis(acc->name, value);
+        return changeThis(acc->member->stringify(), value);
     }
 
     const value::Value left = std::visit(*this, acc->var->variant()).value;
@@ -738,9 +754,9 @@ Visitor::ValueType Visitor::accessAssign(const expr::Assignment *ass, expr::Acce
     const auto& obj = get<value::Object>(left);
 
     const auto& found = std::ranges::find_if(obj.second->members,
-        [name = acc->name] (const auto& member) { return get<expr::Name>(member).stringify() == name; }
+        [name = acc->member->stringify()] (const auto& member) { return get<expr::Name>(member).stringify() == name; }
     );
-    if (found == obj.second->members.end()) util::error("In assignment '" + ass->stringify() + "', Name '" + acc->name + "' doesn't exist in object: " + stringify(obj));
+    if (found == obj.second->members.end()) util::error("In assignment '" + ass->stringify() + "', Name '" + acc->member->stringify() + "' doesn't exist in object: " + stringify(obj));
 
     value::Value value = std::visit(*this, ass->rhs->variant()).value;
     const type::TypePtr& type = get<type::TypePtr>(*found);
@@ -1141,8 +1157,15 @@ Visitor::ValueType Visitor::operator()(const expr::Enum *enumeration) {
 }
 
 Visitor::ValueType Visitor::objectAccess(const value::Object& obj, const std::string& name) {
-    const auto& found = std::ranges::find_if(obj.second->members, [&name] (const auto& member) { return get<0>(member).stringify() == name; });
-    if (found == obj.second->members.end()) util::error("Name '" + name + "' doesn't exist in object: " + /*acc->var->*/ stringify(obj));
+    // reversing feels like it should depend on the implementation
+    const auto reversed_members = obj.second->members | std::views::reverse;
+    const auto& found = std::ranges::find_if(
+        reversed_members,
+        [&name] (const auto& member) { return get<0>(member).stringify() == name; }
+    );
+
+    if (found == reversed_members.end())
+        util::error("Name '" + name + "' doesn't exist in object: " + /*acc->var->*/ stringify(obj));
 
 
     const auto& type = get<type::TypePtr>(*found);
@@ -1269,22 +1292,22 @@ Visitor::ValueType Visitor::operator()(const expr::Access *acc) {
     if (std::holds_alternative<type::TypePtr>(left)) {
         const auto& type = get<type::TypePtr>(left);
         if (auto cls = dynamic_cast<type::Class*>(type.get()))
-            return staticAccess(*cls, acc->name);
+            return staticAccess(*cls, acc->member->stringify());
         else if (auto enm = dynamic_cast<type::Enum*>(type.get()))
-            return enumAccess(*enm, acc->name);
+            return enumAccess(*enm, acc->member->stringify());
 
 
         util::error("Cannot access a non-object value: " + acc->stringify());
     }
 
-    if (std::holds_alternative<value::Pack>(left)) return packAccess(get<value::Pack>(left), acc->name);
+    if (std::holds_alternative<value::Pack>(left)) return packAccess(get<value::Pack>(left), acc->member->stringify());
 
     if (std::holds_alternative<value::Object>(left))
-        return objectAccess(get<value::Object>(left), acc->name);
+        return objectAccess(get<value::Object>(left), acc->member->stringify());
 
 
     if (std::holds_alternative<value::EnumObject>(left))
-        return enumObjectAccess(get<value::EnumObject>(left), acc->name);
+        return enumObjectAccess(get<value::EnumObject>(left), acc->member->stringify());
 
 
     util::error("Can't access a non-class type: " + acc->stringify());
@@ -2937,14 +2960,17 @@ value::Value Visitor::checkArg(value::Value val, const type::TypePtr& type, cons
 }
 
 void Visitor::bindNamedArgs(const expr::Call* call, const expr::Closure& func, value::Environment& args_env) {
+    std::vector<ssize_t> taken; // parameters already bound by an earlier named argument
     for (const auto& [name, expr] : call->named_args) {
         type::TypePtr type;
         ssize_t id{};
 
         for (const auto& [p, t] : std::views::zip(func.params, func.type.params) | std::views::drop(func.pos_params.size())) {
-            if (std::holds_alternative<expr::Closure::RegularParam>(p)) {
+            if (std::holds_alternative<expr::Closure::RegularParam>(p))
+            {
                 const auto& param = get<expr::Closure::RegularParam>(p);
-                if (param.expr->stringify() == name) {
+                // if (param.expr->stringify() == name)
+                if (param.expr->stringify() == name and not std::ranges::contains(taken, param.ID)) {
                     type = t;
                     id = param.ID;
                     break;
@@ -2957,7 +2983,8 @@ void Visitor::bindNamedArgs(const expr::Call* call, const expr::Closure& func, v
         if (not type) for (const auto& [p, t] : std::views::zip(func.kw_params, func.type.kw_params)) {
             if (std::holds_alternative<expr::Closure::RegularParam>(p)) {
                 const auto& param = get<expr::Closure::RegularParam>(p);
-                if (param.expr->stringify() == name) {
+                // if (param.expr->stringify() == name)
+                if (param.expr->stringify() == name and not std::ranges::contains(taken, param.ID)) {
                     type = t;
                     id = param.ID;
                     break;
@@ -2967,7 +2994,8 @@ void Visitor::bindNamedArgs(const expr::Call* call, const expr::Closure& func, v
 
 
         // if still
-        if (not type) util::error(); // should never happen anyway
+        if (not type) util::error("Named argument `" + name + "` is passed more times than there are parameters named `" + name + "`: " + call->stringify());
+        taken.push_back(id);
 
         auto value = std::visit(*this, expr->variant()).value;
 
@@ -3086,12 +3114,20 @@ Visitor::ValueType Visitor::partialApplication(
 
 
 
-    for (const auto& [param, type, def] : std::views::zip(func.kw_params, func.type.kw_params, func.kw_defaults)) {
+    auto kwargsOnly = [call, &func] () {
+        auto named_args = call->named_args;
+        for (const auto& param : func.params | std::views::drop(func.pos_params.size()))
+            if (std::holds_alternative<expr::Closure::RegularParam>(param))
+                eraseNamed(named_args, get<expr::Closure::RegularParam>(param).expr->stringify());
+        return named_args;
+    };
+
+    for (auto kwargs = kwargsOnly(); const auto& [param, type, def] : std::views::zip(func.kw_params, func.type.kw_params, func.kw_defaults)) {
         if (
             std::holds_alternative<expr::Closure::RegularParam>(param)
             // already bound by named arg?
             // call->named_args.contains(get<expr::Closure::RegularParam>(param).expr->stringify())
-            and isNamed(call->named_args, get<expr::Closure::RegularParam>(param).expr->stringify())
+            and eraseNamed(kwargs, get<expr::Closure::RegularParam>(param).expr->stringify())
         )
             continue;
 
@@ -3280,17 +3316,31 @@ Visitor::ValueType Visitor::closureCall(
 
 
 
-    bool missing_keyword = std::ranges::any_of(
-        std::views::zip(func.kw_params, func.kw_defaults),
-        [call] (const auto& p) {
-            const auto& [param, def] = p;
+    // bool missing_keyword = std::ranges::any_of(
+    //     std::views::zip(func.kw_params, func.kw_defaults),
+    //     [call] (const auto& p) {
+    //         const auto& [param, def] = p;
 
-            return
-                not def
-                and std::holds_alternative<expr::Closure::RegularParam>(param)
-                and not isNamed(call->named_args, get<expr::Closure::RegularParam>(param).expr->stringify());
+    //         return
+    //             not def
+    //             and std::holds_alternative<expr::Closure::RegularParam>(param)
+    //             and not isNamed(call->named_args, get<expr::Closure::RegularParam>(param).expr->stringify());
+    //     }
+    // );
+    bool missing_keyword = false;
+    {
+        auto named_args = call->named_args;
+
+        for (const auto& param : func.params | std::views::drop(func.pos_params.size()))
+            if (std::holds_alternative<expr::Closure::RegularParam>(param))
+                eraseNamed(named_args, get<expr::Closure::RegularParam>(param).expr->stringify());
+
+        for (const auto& [param, def] : std::views::zip(func.kw_params, func.kw_defaults)) {
+            if (not std::holds_alternative<expr::Closure::RegularParam>(param)) continue;
+            const bool passed = eraseNamed(named_args, get<expr::Closure::RegularParam>(param).expr->stringify());
+            if (not def and not passed) missing_keyword = true;
         }
-    );
+    }
 
     // if kw-only param was missing, then curry, otherwise, if a pos arg is missing, also curry
     if (missing_keyword or args_size < required_positional)
@@ -3351,10 +3401,19 @@ Visitor::ValueType Visitor::closureCall(
 
 
     std::vector<std::tuple<ssize_t, const expr::Closure::Param*, type::TypePtr, expr::ExprPtr>> from_defaults;
-    for (const auto& [param, type, def] : std::views::zip(func.kw_params, func.type.kw_params, func.kw_defaults)) {
+
+    auto kwargsOnly = [call, &func] () {
+        auto named_args = call->named_args;
+        for (const auto& param : func.params | std::views::drop(func.pos_params.size()))
+            if (std::holds_alternative<expr::Closure::RegularParam>(param))
+                eraseNamed(named_args, get<expr::Closure::RegularParam>(param).expr->stringify());
+        return named_args;
+    };
+
+    for (auto kwargs = kwargsOnly(); const auto& [param, type, def] : std::views::zip(func.kw_params, func.type.kw_params, func.kw_defaults)) {
         if (
             std::holds_alternative<expr::Closure::RegularParam>(param)
-            and isNamed(call->named_args, get<expr::Closure::RegularParam>(param).expr->stringify())
+            and eraseNamed(kwargs, get<expr::Closure::RegularParam>(param).expr->stringify())
         ) continue; // bound by name
 
         from_defaults.emplace_back(declaredAt(param), &param, type, def);
@@ -3521,6 +3580,45 @@ value::Value Visitor::constructClass(const expr::Call *call, const type::TypePtr
     value::Object obj{type, std::make_shared<value::Members>(make_vec())};
 
 
+    std::vector<std::pair<value::Value, std::string>> positional;
+    for (const auto& arg : call->args) {
+        if (const auto expand = dynamic_cast<const expr::Expansion*>(arg.get())) {
+            const value::Value pack = std::visit(*this, expand->pack->variant()).value;
+
+            if (not std::holds_alternative<value::Pack>(pack))
+                util::error("Expansion applied on a non-pack variable: " + arg->stringify());
+
+            for (const auto& v : get<value::Pack>(pack)->values) positional.emplace_back(v, arg->stringify());
+        }
+        else positional.emplace_back(std::visit(*this, arg->variant()).value, arg->stringify());
+    }
+
+
+    // at most, (fields.size()) arguments are passed
+    std::vector<std::optional<std::pair<value::Value, std::string>>> given(cls->blueprint->fields.size());
+    for (const auto& [arg_name, arg] : call->named_args) {
+        size_t i{};
+        // skip till you find the specified member's index
+        for (; i < cls->blueprint->fields.size() and (given[i] or get<expr::Name>(cls->blueprint->fields[i]).name != arg_name);  ++i);
+
+        if (i >= cls->blueprint->fields.size())
+            util::error("Class " + stringify(type) + " has no member `" + arg_name + "` left to pass by name, in constructor call:\n" + call->stringify());
+
+        given[i] = {std::visit(*this, arg->variant()).value, arg->stringify()};
+    }
+
+    size_t next{};
+    for (auto& arg : positional) {
+        while (next < cls->blueprint->fields.size() and given[next]) ++next;
+
+        if (next == cls->blueprint->fields.size())
+            util::error("Too many arguments passed to constructor of class: " + stringify(type) + "\nin constructor call:\n" + call->stringify());
+
+        given[next++] = std::move(arg);
+    }
+
+
+
     auto old_spaces = std::move(current_space);
     current_space = std::move(cls)->spaces;
     util::Deferred d2{[this, &old_spaces, cls] {
@@ -3528,57 +3626,76 @@ value::Value Visitor::constructClass(const expr::Call *call, const type::TypePtr
         current_space = std::move(old_spaces);
     }};
 
-
-    // I woulda used a range for-loop but I need `arg` to be a reference and `value` cannot be a regular ref
-    // const auto& [arg, value] : std::views::zip(call->args, obj->members)
     ScopeGuard sg{this, cls->env.env};
     sg.addOps(cls->env.nonpre_op_env);
     sg.addPrefixOps(cls->env.prefix_op_env);
+    for (const auto& [field, arg] : std::views::zip(cls->blueprint->fields, given)) {
+        const auto& [name, typ, init] = field;
+        auto member_type = validateType(typ);
 
-    size_t field_idx{};
-    for (const auto& arg : call->args) {
-
-        if (field_idx >= cls->blueprint->fields.size())
-                util::error("Too many arguments passed to constructor of class: " + stringify(type) + "\nin constructor call:\n" + call->stringify());
-
-        if (const auto expand = dynamic_cast<const expr::Expansion*>(arg.get())) {
-            const value::Value pack = std::visit(*this, expand->pack->variant()).value;
-
-            if (not std::holds_alternative<value::Pack>(pack))
-                util::error("Expansion applied on a non-pack variable: " + arg->stringify());
-
-
-            for (const auto& v : get<value::Pack>(pack)->values) {
-                auto& [name, type, _] = cls->blueprint->fields[field_idx++];
-                auto new_type = validateType(type);
-
-                typeCheck(v, new_type,
-                    "Type mis-match in constructor of:\n" + stringify(new_type) + "\nMember `" +
-                    name.stringify() + "` expected: " + new_type->text() + "\n"
-                    "but got: " + arg->stringify() + " which is " + typeOf(v)->text()
-                );
-
-                obj.second->members.push_back({name, new_type, std::make_shared<value::Value>(v)});
-            }
+        value::Value v;
+        if (arg) {
+            v = arg->first;
+            typeCheck(v, member_type,
+                "Type mis-match in constructor of:\n" + stringify(type) + "\nMember `" +
+                name.stringify() + "` expected: " + member_type->text() + "\n"
+                "but got: " + arg->second + " which is " + typeOf(v)->text()
+            );
         }
         else {
-            const value::Value v = std::visit(*this, std::move(arg)->variant()).value;
-            auto& [name, type, _] = cls->blueprint->fields[field_idx++];
-
-            auto new_type = validateType(type); // is this.....fine??
-
-            typeCheck(v, new_type,
-                "Type mis-match in constructor of:\n" + stringify(new_type) + "\nMember `" +
-                name.stringify() + "` expected: " + new_type->text() + "\n"
-                "but got: " + arg->stringify() + " which is " + typeOf(v)->text()
+            v = std::visit(*this, init->variant()).value;
+            typeCheck(v, member_type,
+                "In class member assignment '" +
+                name.stringify() + ": " + typ->text() + " = " + init->stringify() +
+                ": Type mis-match! Expected: " + member_type->text() + ", got: " + typeOf(v)->text()
             );
-
-            obj.second->members.push_back({name, new_type, std::make_shared<value::Value>(v)});
         }
+
+        auto value = std::make_shared<value::Value>(std::move(v));
+        addVar(name.name, name.var_ID, value, member_type);
+        obj.second->members.push_back({name, member_type, std::move(value)});
     }
 
+    // size_t field_idx{};
+    // for (const auto& arg : call->args) {
+    //     if (field_idx >= cls->blueprint->fields.size())
+    //             util::error("Too many arguments passed to constructor of class: " + stringify(type) + "\nin constructor call:\n" + call->stringify());
 
-    initializeRestOfMembers(obj.second->members, cls->blueprint->fields, field_idx);
+    //     if (const auto expand = dynamic_cast<const expr::Expansion*>(arg.get())) {
+    //         const value::Value pack = std::visit(*this, expand->pack->variant()).value;
+
+    //         if (not std::holds_alternative<value::Pack>(pack))
+    //             util::error("Expansion applied on a non-pack variable: " + arg->stringify());
+    //         for (const auto& v : get<value::Pack>(pack)->values) {
+    //             auto& [name, type, _] = cls->blueprint->fields[field_idx++];
+    //             auto new_type = validateType(type);
+
+    //             typeCheck(v, new_type,
+    //                 "Type mis-match in constructor of:\n" + stringify(new_type) + "\nMember `" +
+    //                 name.stringify() + "` expected: " + new_type->text() + "\n"
+    //                 "but got: " + arg->stringify() + " which is " + typeOf(v)->text()
+    //             );
+
+    //             obj.second->members.push_back({name, new_type, std::make_shared<value::Value>(v)});
+    //         }
+    //     }
+    //     else {
+    //         const value::Value v = std::visit(*this, std::move(arg)->variant()).value;
+    //         auto& [name, type, _] = cls->blueprint->fields[field_idx++];
+
+    //         auto new_type = validateType(type); // is this.....fine??
+
+    //         typeCheck(v, new_type,
+    //             "Type mis-match in constructor of:\n" + stringify(new_type) + "\nMember `" +
+    //             name.stringify() + "` expected: " + new_type->text() + "\n"
+    //             "but got: " + arg->stringify() + " which is " + typeOf(v)->text()
+    //         );
+
+    //         obj.second->members.push_back({name, new_type, std::make_shared<value::Value>(v)});
+    //     }
+    // }
+    // initializeRestOfMembers(obj.second->members, cls->blueprint->fields, field_idx);
+
     return obj;
 }
 
@@ -5481,7 +5598,6 @@ void Visitor::addBuiltinGlobals(const size_t ID) {
         });
 }
 
-}
-}
+} // namespace pie::interp
 
 #undef LAZY

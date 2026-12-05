@@ -1567,20 +1567,22 @@ ExprPtr MapComp::fillWith(const Fillings& fillings) const {
 
 Node MapComp::variant() { return this; }
 
-Access::Access(ExprPtr v, std::string n, util::SourceSpan sp) noexcept
+Access::Access(ExprPtr v, ExprPtr m, util::SourceSpan sp) noexcept
 :
 Expr{std::move(sp)},
 var{std::move(v)},
-name{std::move(n)}
+member{std::move(m)}
 { }
 
 std::string Access::stringify(const size_t indent) const {
-    return var->stringify(indent) + '.' + name;
+    return var->stringify(indent) + '.' + member->stringify(indent + 4);
 }
 
 bool Access::matches(Expr* code, Captures& captures) const {
     const auto* that = dynamic_cast<const Access*>(code);
-    return that and name == that->name and var->matches(that->var.get(), captures);
+    return that
+    and var->matches(that->var.get(), captures)
+    and member->matches(that->member.get(), captures);
 }
 
 bool Access::involvesName(const std::string_view sv) const {
@@ -2439,12 +2441,12 @@ std::string Cascade::stringify(const size_t indent) const {
                                         // skip first and last elements
     for (const auto& cascader : lines | std::views::take(lines.size() - 1) | std::views::drop(1)) {
         if (auto acc = dynamic_cast<expr::Access*>(cascader.get())) {
-            s += ".." + acc->name;
+            s += ".." + acc->member->stringify(indent + 4);
         }
         else if (auto call = dynamic_cast<expr::Call*>(cascader.get())) {
             auto copy = *call;
             if (auto acc = dynamic_cast<expr::Access*>(call->func.get())) {
-                copy.func = std::make_shared<Name>(acc->name);
+                copy.func = std::make_shared<Name>(acc->member->stringify(indent + 4));
                 s += ".." + copy.stringify(indent + 4);
             }
             else util::error();
