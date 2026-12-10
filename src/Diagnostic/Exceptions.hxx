@@ -22,7 +22,8 @@ namespace except {
 
 
 
-    DefineError(UnknownOption       );
+    DefineError(ShouldNeverHappen  );
+    DefineError(UnknownOption      );
     DefineError(LexerError         );
     DefineError(UnexpectedToken    );
     DefineError(OperatorError      );

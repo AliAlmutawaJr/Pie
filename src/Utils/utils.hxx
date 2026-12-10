@@ -28,9 +28,22 @@ namespace pie {
 namespace util {
 
 
+[[noreturn]] inline void error(const std::source_location& location = std::source_location::current()) {
+    throw except::ShouldNeverHappen {
+        std::format(
+            "\033[1m{}:{}:{}: \033[31merror:\033[0m "
+            "[no diagnostic]. If you see this, please file a bug report!",
+            location.file_name(),
+            location.line(),
+            location.column()
+        )
+    };
+}
+
+
 template <typename Except = std::runtime_error>
 [[noreturn]] inline void error(
-    std::string_view msg = " ",
+    std::string_view msg,
     [[maybe_unused]] const std::source_location& location = std::source_location::current()
 )
 {
@@ -53,11 +66,6 @@ template <typename Except = std::runtime_error>
 }
 
 
-template <typename Except = std::runtime_error>
-[[noreturn]] inline void error(const std::source_location& location)
-{
-    error<Except>("[no diagnostic]. If you see this, please file a bug report!", location);
-}
 
 
 template <typename Except = except::Error>
