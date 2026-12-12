@@ -388,8 +388,10 @@ using PatternPtr = std::shared_ptr<Pattern>;
 using Patterns = std::vector<PatternPtr>;
 
 struct Expr : Pattern {
+    bool dotted;
     ExprPtr expr;
-    Expr(ExprPtr e, type::TypePtr type = nullptr, ExprPtr value = nullptr) noexcept;
+    // Expr(ExprPtr e, type::TypePtr type = nullptr, ExprPtr value = nullptr) noexcept;
+    Expr(const bool d, ExprPtr e, type::TypePtr type = nullptr, ExprPtr value = nullptr) noexcept;
 };
 
 struct List : Pattern {
@@ -563,11 +565,11 @@ struct Union : Expr {
 };
 
 
-
 struct Enum : Expr {
     struct Variant {
+        struct Memebr { std::string name; type::TypePtr type; };
         std::string name;
-        std::vector<type::TypePtr> types;
+        std::vector<Memebr> members;
         ssize_t ID = -1;
     };
 

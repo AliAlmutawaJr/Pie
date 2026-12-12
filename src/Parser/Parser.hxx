@@ -905,12 +905,19 @@ public:
             if (match(L_BRACE)) {
                 if (match(R_BRACE)) return {std::move(name), {}};
 
-                std::vector<type::TypePtr> types;
-                do types.push_back(parseType()); while (match(COMMA));
+                std::vector<expr::Enum::Variant::Memebr> members;
+                do {
+                    std::string name;
+                    if (check(COLON, 1)) {
+                        name = consume(NAME).text;
+                        consume(COLON);
+                    }
+
+                    members.emplace_back(std::move(name), parseType());
+                } while (match(COMMA));
 
                 consume(R_BRACE);
-
-                return {std::move(name), std::move(types)};
+                return {std::move(name), std::move(members)};
             }
 
             return {std::move(name), {}};
@@ -2153,20 +2160,23 @@ public:
             return std::make_unique<Pack>(parseUnpackmentPattern<CTX>());
         }
         else { // name pattern
-            expr::ExprPtr name  = nullptr;
-            expr::ExprPtr value = nullptr;
-            type::TypePtr type  = nullptr;
+            bool dotted = match(DOT);
+            expr::ExprPtr name {};
+            expr::ExprPtr value{};
+            type::TypePtr type {};
 
-            // if constexpr (CTX == Context::MATCH)
-            if (not check(COLON) and not check(ASSIGN))
+
+            // dotted means there MUST be a name
+            if (dotted or (not check(COLON) and not check(ASSIGN))) {
                 name = parseExpr<not PARSE_TYPE, Context::FOLLOWED_BY_ASSIGNMENT>();
+            }
 
             if constexpr (CTX != Context::FOLLOWED_BY_COLON) {
                 if (match(COLON )) type = parseType();
             }
 
             // if constexpr (CTX == Context::MATCH)
-                if (match(ASSIGN)) value = parseExpr();
+            if (match(ASSIGN)) value = parseExpr();
 
 
             // I _could_ check for if all parts are null
@@ -2174,7 +2184,7 @@ public:
             // later: actually, the check is not needed since if there's only a comma
             // `name = parseExpr<...>()` will catch it since `,` is not an operator
 
-            return std::make_unique<Expr>(std::move(name), std::move(type), std::move(value));
+            return std::make_unique<Expr>(dotted, std::move(name), std::move(type), std::move(value));
         }
     }
 
@@ -2989,7 +2999,7 @@ public:
                 else return findOp(first);
             }();
 
-            if (op->type() != MIXFIX) util::error<except::OperatorError>(); // todo: ADD ERR MSG
+            if (op->type() != MIXFIX) util::error<except::OperatorError>(""); // todo: ADD ERR MSG
 
             auto arb = dynamic_cast<const expr::Operator*>(op.get());
 
@@ -2997,7 +3007,7 @@ public:
             for (auto&& [n1, n2] : std::views::zip(rest, arb->rest))
                 if (n1 != n2) { same = false; break; }
 
-            if (not same) util::error<except::OperatorError>(); // todo: ADD ERR MSG
+            if (not same) util::error<except::OperatorError>(""); // todo: ADD ERR MSG
         }
         else {
             if (is_prefix) env.back().first.prefix_op_env[p->name] = p;
@@ -3335,7 +3345,7 @@ public:
         for (const auto& e : std::views::reverse(env))
             if (e.first.op_env.contains(op)) return e.first.op_env.at(op);
 
-        util::error<except::OperatorError>(loc);
+        util::error<except::OperatorError>("", loc);
     }
 
     const std::shared_ptr<expr::Fix>& findPrefixOp(const std::string& op, const std::source_location& loc = std::source_location::current()) const {
@@ -3343,7 +3353,7 @@ public:
             if (e.first.prefix_op_env.contains(op)) return e.first.prefix_op_env.at(op);
         }
 
-        util::error<except::OperatorError>(loc);
+        util::error<except::OperatorError>("", loc);
     }
 
 

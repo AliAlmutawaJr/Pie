@@ -209,7 +209,8 @@ struct Union final : Type {
 
 struct EnumVariant final : Type {
     std::string name;
-    std::vector<TypePtr> types;
+    struct Member { std::string name; TypePtr type; };
+    std::vector<Member> members;
     std::shared_ptr<value::Fields> fields;
 
     std::vector<TypePtr> siblings; // (and self)
@@ -221,14 +222,14 @@ struct EnumVariant final : Type {
 
     EnumVariant(
         std::string n,
-        std::vector<TypePtr> ts,
+        std::vector<Member> ms,
         std::shared_ptr<value::Fields> flds,
         std::vector<TypePtr> sb,
         value::Env e,
         std::vector<interp::NameSpace*> sp
     ) noexcept :
     name{std::move(n)},
-    types{std::move(ts)},
+    members{std::move(ms)},
     fields{std::move(flds)},
     siblings{std::move(sb)},
     env{std::move(e)},

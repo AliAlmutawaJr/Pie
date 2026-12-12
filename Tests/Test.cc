@@ -51,6 +51,324 @@
 .: .: std::print(l);
 */
 
+
+TEST_CASE("Named Destructuring introducing Packs", "[Unpack][Pack]") {
+{
+    const auto src = R"PIE(
+C = class {
+    a = 1;
+    b = 2;
+    c = 3;
+    e = 4;
+    f = 5;
+    g = 6;
+};
+
+{.b, x, ...rest} = C();
+__builtin_print(b, x, __builtin_len(rest));
+)PIE";
+
+    REQUIRE(pie::test::run(src) == "2 1 4");
+}
+{
+    const auto src = R"PIE(
+C = class {
+    a = 1;
+    b = 2;
+    c = 3;
+    e = 4;
+    f = 5;
+    g = 6;
+};
+
+{.f, ...} = C();
+__builtin_print(f);
+)PIE";
+
+    REQUIRE(pie::test::run(src) == "5");
+}
+{
+    const auto src = R"PIE(
+C = class {
+    a = 1;
+    b = 2;
+    c = 3;
+    e = 4;
+    f = 5;
+    g = 6;
+};
+
+{.z} = C();
+)PIE";
+
+    REQUIRE_THROWS(pie::test::run(src));
+}
+{
+    const auto src = R"PIE(
+C = class {
+    a = 1;
+    b = 2;
+    c = 3;
+    e = 4;
+    f = 5;
+    g = 6;
+};
+
+r = match C() {
+    {.z} => "z";
+    {.e} => "e {e}";
+};
+__builtin_print(r);
+)PIE";
+
+    REQUIRE(pie::test::run(src) == "e 4");
+}
+}
+
+
+
+TEST_CASE("Named Destructuring with Duplicate Members", "[Unpack]") {
+{
+    const auto src = R"PIE(
+C = class {
+    a = 1;
+    b = 2;
+    a = 3;
+};
+
+{.a, .a} = C();
+__builtin_print(a);
+)PIE";
+
+    REQUIRE(pie::test::run(src) == "3");
+}
+{
+    const auto src = R"PIE(
+C = class {
+    a = 1;
+    b = 2;
+    a = 3;
+};
+
+{.b, x, y} = C();
+__builtin_print(b, x, y);
+)PIE";
+
+    REQUIRE(pie::test::run(src) == "2 1 3");
+}
+{
+    const auto src = R"PIE(
+C = class {
+    a = 1;
+    b = 2;
+    a = 3;
+};
+
+{.a, x, y} = C();
+__builtin_print(a, x, y);
+)PIE";
+
+    REQUIRE(pie::test::run(src) == "1 2 3");
+}
+{
+    const auto src = R"PIE(
+C = class {
+    a = 1;
+    b = 2;
+    a = 3;
+};
+
+{.a, .a, .a} = C();
+)PIE";
+
+    REQUIRE_THROWS(pie::test::run(src));
+}
+{
+    const auto src = R"PIE(
+C = class {
+    a = 1;
+    b = 2;
+    a = 3;
+};
+
+{x, y, z} = C(a = 10, a = 30);
+__builtin_print(x, y, z);
+)PIE";
+
+    REQUIRE(pie::test::run(src) == R"(10 2 30)");
+}
+}
+
+
+
+TEST_CASE("Named Unpackments", "[Unpack]") {
+{
+    const auto src = R"PIE(
+Human = class {
+    name = "";
+    age = 0;
+    greet = () => "hi, {name}";
+};
+
+{.age, .name} = Human("Pie", 2);
+__builtin_print(name, age);
+)PIE";
+
+    REQUIRE(pie::test::run(src) == "Pie 2");
+}
+{
+    const auto src = R"PIE(
+Human = class {
+    name = "";
+    age = 0;
+    greet = () => "hi, {name}";
+};
+
+{.age: Int} = Human("Pie", 2);
+__builtin_print(age);
+)PIE";
+
+    REQUIRE(pie::test::run(src) == "2");
+}
+{
+    const auto src = R"PIE(
+Human = class {
+    name = "";
+    age = 0;
+    greet = () => "hi, {name}";
+};
+
+{.age: String} = Human("Pie", 2);
+)PIE";
+
+    REQUIRE_THROWS(pie::test::run(src));
+}
+{
+    const auto src = R"PIE(
+Human = class {
+    name = "";
+    age = 0;
+    greet = () => "hi, {name}";
+};
+
+{.greet} = Human("Pie", 2);
+__builtin_print(greet());
+)PIE";
+
+    REQUIRE(pie::test::run(src) == "hi, Pie");
+}
+{
+    const auto src = R"PIE(
+Human = class {
+    name = "";
+    age = 0;
+    greet = () => "hi, {name}";
+};
+
+{_, _, greet} = Human("Cake", 1);
+__builtin_print(greet());
+)PIE";
+
+    REQUIRE(pie::test::run(src) == "hi, Cake");
+}
+}
+
+
+
+
+TEST_CASE("Named Variant Values with Duplicates", "[Enum]") {
+{
+    const auto src = R"PIE(
+E = enum { P { a: Int, a: Int } };
+
+
+{x, y} = E.P(a = 1, a = 2);
+__builtin_print(x, y);
+)PIE";
+
+    REQUIRE(pie::test::run(src) == "1 2");
+}
+{
+    const auto src = R"PIE(
+E = enum { P { a: Int, a: Int } };
+
+{.a, y} = E.P(5, 6);
+__builtin_print(a, y);
+)PIE";
+
+    REQUIRE(pie::test::run(src) == "5 6");
+}
+{
+    const auto src = R"PIE(
+E = enum { P { a: Int, a: Int } };
+
+E.P(a = 1, a = 2, a = 3);
+)PIE";
+
+    REQUIRE_THROWS(pie::test::run(src));
+}
+{
+    const auto src = R"PIE(
+E = enum { P { a: Int, a: Int } };
+
+E.P(a = 1, a = 2, 3);
+)PIE";
+
+    REQUIRE_THROWS(pie::test::run(src));
+}
+{
+    const auto src = R"PIE(
+E = enum { P { a: Int, a: Int } };
+
+E.P(1, 2, 3);
+)PIE";
+
+    REQUIRE_THROWS(pie::test::run(src));
+}
+{
+    const auto src = R"PIE(
+E = enum { P { a: Int, a: Int } };
+
+{x, y} = E.P(a = 1, 2);
+__builtin_print(x, y);
+)PIE";
+
+    REQUIRE(pie::test::run(src) == "1 2");
+}
+{
+    const auto src = R"PIE(
+E = enum { P { a: Int, a: Int } };
+
+{x, y} = E.P(2, a = 1);
+__builtin_print(x, y);
+)PIE";
+
+    REQUIRE(pie::test::run(src) == "1 2");
+}
+}
+
+
+
+TEST_CASE("Argument Evaluating Once", "[Func]") {
+{
+    const auto src = R"PIE(
+makeG = (...args) => () => {
+    __builtin_print("!");
+    args;
+};
+
+g = makeG();
+
+f = (...args) => 0;
+__builtin_print(f(g()..., 1, 2, 3, 4, 5));
+)PIE";
+
+    REQUIRE(pie::test::run(src) == "!\n0");
+}
+}
+
+
+
 TEST_CASE("Universal Access", "[Class]") {
 {
     const auto src = R"PIE(

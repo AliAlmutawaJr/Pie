@@ -1,8 +1,16 @@
 #include "Interpreter.hxx"
+#include "Declarations.hxx"
+#include "Value/Value.hxx"
 
 
 #include <limits>
 #include <ranges>
+
+
+
+#if not WEB_PIE
+#include "FFI.hxx"
+#endif
 
 #include "TreeMaker.hxx"
 #include "../Utils/utils.hxx"
@@ -14,6 +22,9 @@
 #include "../Builtins/ConstexprLookup.hxx"
 #include "../Diagnostic/Exceptions.hxx"
 #include "../Diagnostic/Sources.hxx"
+#include "../Type/Type.hxx"
+
+
 
 
 #define LAZY(expr) [&] { return expr; }
@@ -1090,8 +1101,6 @@ Visitor::ValueType Visitor::operator()(const expr::Union *onion) {
 }
 
 Visitor::ValueType Visitor::operator()(const expr::Enum *enumeration) {
-
-
     auto members = std::make_shared<value::Members>();
     for (auto& [name, typ, expr] : enumeration->fields) {
         type::TypePtr type = typ;
@@ -1131,8 +1140,12 @@ Visitor::ValueType Visitor::operator()(const expr::Enum *enumeration) {
         [this, enumeration, captured] (const expr::Enum::Variant& var) -> type::EnumVariant {
             return {
                 var.name,
-                var.types
-                | std::views::transform([this] (const auto& t) { return validateType(t); })
+                var.members
+                | std::views::transform(
+                    [this] (const auto& m) -> type::EnumVariant::Member {
+                        return {m.name, validateType(m.type)};
+                    }
+                )
                 | std::ranges::to<std::vector>(),
                 std::make_shared<value::Fields>(enumeration->fields),
                 {},
@@ -1777,6 +1790,64 @@ Visitor::ValueType Visitor::operator()(const expr::SpaceAccess *sa) {
     return *getVar(sa->name.ID, LAZY(sa->name.name));
 
 }
+
+
+
+std::vector<std::string> Visitor::memberNames(const value::Value& value) {
+    if (std::holds_alternative<value::Object>(value)) {
+        return
+            get<value::Object>(value).second->members
+            | std::views::transform([] (const auto& m) { return get<0>(m).stringify(); })
+            | std::ranges::to<std::vector>();
+    }
+
+    if (std::holds_alternative<value::EnumObject>(value)) {
+        return
+            type::isEnumVariant(get<value::EnumObject>(value).type)->members
+            | std::views::transform([] (const auto& member) { return member.name; })
+            | std::ranges::to<std::vector>();
+    }
+
+    return {};
+}
+
+std::optional<Visitor::ValueType> Visitor::memberOf(const value::Value& value, const std::string& name) {
+    if (name.empty()) util::error(); // should never happen anyway..!
+
+    const auto& members = [&value] {
+        if (std::holds_alternative<value::    Object>(value))
+            return get<value::    Object>(value).second ->members;
+
+        if (std::holds_alternative<value::EnumObject>(value))
+            return get<value::EnumObject>(value).members->members;
+
+        util::error();
+    }();
+
+
+    const auto found = std::ranges::find_if(
+        members,
+        [&name] (const auto& member) { return get<expr::Name>(member).name == name; }
+    );
+
+    if (found != members.end()) {
+        const auto& type = get<type::TypePtr>(*found);
+        auto& value = *get<value::ValuePtr>(*found);
+
+        if (std::holds_alternative<expr::Closure>(value)) {
+            auto& closure = get<expr::Closure>(value);
+            closure.captureThis(get<value::Object>(value)); // enums can only hold types, so must be an object!
+        }
+
+        return {{value, type}};
+    }
+
+
+    return {};
+}
+
+
+
 
 Visitor::ValueType Visitor::operator()(const expr::Match *m) {
     if (const auto& var = getVar(m->var_ID, liftName(m)); var) return *var;
@@ -2803,7 +2874,7 @@ Visitor::ValueType Visitor::operator()(const expr::Call *call) {
     }
 
     if (std::holds_alternative<type::TypePtr>(var)) {
-        return {constructorCall(call, var), get<type::TypePtr>(var)};
+        return {constructorCall(call, get<type::TypePtr>(var)), get<type::TypePtr>(var)};
     }
 
 
@@ -3050,6 +3121,7 @@ Visitor::ValueType Visitor::partialApplication(
     const expr::Closure& func,
     std::vector<expr::ExprPtr> defaults,
     std::vector<expr::ExprPtr> args,
+    std::vector<std::pair<size_t, std::vector<value::Value>>> expand_at,
     const size_t args_size
 ) {
     ScopeGuard sg{this, value::EnvTag::FUNC, func.envs.env.env};
@@ -3172,6 +3244,7 @@ Visitor::ValueType Visitor::partialApplication(
         std::move(pos_variadic_index),
         std::move(defaults),
         args,
+        std::move(expand_at),
         args_size,
         sg,
         args_env,
@@ -3182,6 +3255,8 @@ Visitor::ValueType Visitor::partialApplication(
     closure.capture(args_env);
     return {closure, std::make_shared<type::Func>(closure.type)};
 }
+
+
 
 Visitor::ValueType Visitor::closureCall(
     const expr::Call *call,
@@ -3239,17 +3314,14 @@ Visitor::ValueType Visitor::closureCall(
 
 
 
-    const size_t args_size = [this, &args] {
-        const auto expand_at = expandWhere(args);
-
-        return args.size()
+    const auto expand_at = expandWhere(args);
+    const size_t args_size =
+        args.size()
         + std::ranges::fold_left( // plus the expansions
-            expand_at,
-            size_t{}, 
+            expand_at, size_t{}, 
             [] (const auto& acc, const auto& elt) { return acc + elt.second.size(); }
         ) 
         - expand_at.size(); // minus redundant packs (already expanded)
-    }();
 
     const bool is_variadic = func.variadic_index.has_value();
     const size_t variadic_index = func.variadic_index.value_or(func.type.params.size());
@@ -3349,6 +3421,7 @@ Visitor::ValueType Visitor::closureCall(
             func,
             std::move(new_defaults),
             std::move(args),
+            std::move(expand_at),
             args_size
         );
 
@@ -3376,6 +3449,7 @@ Visitor::ValueType Visitor::closureCall(
         pos_variadic_index,
         std::move(new_defaults),
         args,
+        std::move(expand_at),
         args_size,
         sg,
         args_env,
@@ -3563,7 +3637,7 @@ void Visitor::initializeRestOfMembers(
 }
 
 
-value::Value Visitor::constructClass(const expr::Call *call, const type::TypePtr& type) {
+value::Value Visitor::constructClass(const expr::Call *call, type::TypePtr type) {
     auto *cls = dynamic_cast<const type::Class*>(type.get())->cls.get();
 
     auto expanded = expandArgs(call->args);
@@ -3699,30 +3773,66 @@ value::Value Visitor::constructClass(const expr::Call *call, const type::TypePtr
     return obj;
 }
 
-value::Value Visitor::constructEnumVariant(const expr::Call *call, const type::TypePtr& type) {
+value::Value Visitor::constructEnumVariant(const expr::Call *call, type::TypePtr type) {
     auto *var = dynamic_cast<type::EnumVariant*>(type.get());
 
     // if (call->args.size() > cls->blueprint->fields.size())
     //     util::error("Too many arguments passed to constructor of class: " + stringify(type) + "\nin constructor call:\n" + call->stringify());
 
-    auto make_elts = [var] {
-        std::vector<value::Value> vec;
-        vec.reserve(var->types.size());
-        return vec;
-    };
+    auto obj = [&type, var] {
+        std::vector<value::Value> elts;
+        std::vector<std::tuple<expr::Name, type::TypePtr, value::ValuePtr>> members;
+        elts.reserve(var->members.size());
+        members.reserve(var->fields->fields.size());
 
-    auto make_members = [var] {
-        std::vector<std::tuple<expr::Name, type::TypePtr, value::ValuePtr>> vec;
-        vec.reserve(var->fields->fields.size());
-        return vec;
-    };
+        return value::EnumObject {
+            type,
+            std::make_shared<value::Elements>(std::move(elts)),
+            std::make_shared<value::Members>(std::move(members))
+        };
+    }();
 
 
-    value::EnumObject obj{
-        type,
-        std::make_shared<value::Elements>(make_elts()),
-        std::make_shared<value::Members>(make_members()),
-    };
+
+    std::vector<std::optional<std::pair<std::string, value::Value>>> given(var->members.size());
+    for (const auto& [arg_name, arg] : call->named_args) {
+        size_t i{};
+        for (; i < var->members.size() and (given[i] or var->members[i].name != arg_name); ++i);
+
+        if (i >= var->members.size())
+            util::error("Variant " + stringify(type) + " has no member `" + arg_name + "`, in constructor call:\n" + call->stringify());
+
+        given[i] = {arg->stringify(), std::visit(*this, arg->variant()).value};
+    }
+
+    std::vector<std::pair<std::string, value::Value>> positional;
+    for (const auto& arg : call->args) {
+        if (const auto expand = dynamic_cast<const expr::Expansion*>(arg.get())) {
+            const value::Value pack = std::visit(*this, expand->pack->variant()).value;
+
+            if (not std::holds_alternative<value::Pack>(pack))
+                util::error("Expansion applied on a non-pack variable: " + arg->stringify());
+
+            for (const auto& v : get<value::Pack>(pack)->values)
+                positional.emplace_back(arg->stringify(), v);
+        }
+        else positional.emplace_back(arg->stringify(), std::visit(*this, arg->variant()).value);
+    }
+
+
+    for (size_t next{}; auto& arg : positional) {
+        // skip till you find the next empty slot
+        for (; next < var->members.size() and given[next]; ++next);
+
+        if (next >= var->members.size())
+            util::error("Too many arguments passed to constructor of enum: " + stringify(type) + "\nin constructor call:\n" + call->stringify());
+
+        given[next++] = std::move(arg);
+    }
+
+    if (not std::ranges::all_of(given, [] (const auto& g) { return g.has_value(); }))
+        util::error("All variant's values must be initialized in enum constructor: " + call->stringify());
+
 
 
     auto old_spaces = std::move(current_space);
@@ -3733,67 +3843,84 @@ value::Value Visitor::constructEnumVariant(const expr::Call *call, const type::T
     }};
 
 
-    // I woulda used a range for-loop but I need `arg` to be a reference and `value` cannot be a regular ref
-    // const auto& [arg, value] : std::views::zip(call->args, obj->members)
     ScopeGuard sg{this, var->env.env};
     sg.addOps(var->env.nonpre_op_env);
     sg.addPrefixOps(var->env.prefix_op_env);
 
-    size_t type_idx{};
-    for (const auto& arg : call->args) {
-        if (type_idx >= var->types.size())
-                util::error("Too many arguments passed to constructor of enum: " + stringify(type) + "\nin constructor call:\n" + call->stringify());
+    for (size_t i{}; i < given.size(); ++i) {
+        const auto& [name, declared] = var->members[i];
+        const auto member_type = validateType(declared);
+        auto& [text, v] = *given[i];
 
+        typeCheck(v, member_type,
+            "Type mis-match in constructor of:\n" + stringify(type) +
+            "\nValue `" + (name.empty() ? std::to_string(i + 1) : name) +
+            "` expected: " + member_type->text() + "\n"
+            "but got: " + text + " which is " + typeOf(v)->text()
+        );
 
-        if (const auto expand = dynamic_cast<const expr::Expansion*>(arg.get())) {
-            const value::Value pack = std::visit(*this, expand->pack->variant()).value;
-
-            if (not std::holds_alternative<value::Pack>(pack))
-                util::error("Expansion applied on a non-pack variable: " + arg->stringify());
-
-
-            for (const auto& v : get<value::Pack>(pack)->values) {
-                auto& type = var->types[type_idx++];
-                auto new_type = validateType(type);
-
-                typeCheck(v, new_type,
-                    "Type mis-match in constructor of:\n" + stringify(new_type) +
-                    "\nMember `" + std::to_string(type_idx) +
-                    "` expected: " + new_type->text() + "\n"
-                    "but got: " + arg->stringify() + " which is " + typeOf(v)->text()
-                );
-
-                obj.values->values.push_back(std::move(v));
-            }
-        }
-        else {
-            const value::Value v = std::visit(*this, std::move(arg)->variant()).value;
-            auto& type = var->types[type_idx++];
-            auto new_type = validateType(type); // is this.....fine??
-
-            typeCheck(v, new_type,
-                "Type mis-match in constructor of:\n" + stringify(new_type) +
-                "\nMember `" + std::to_string(type_idx) +
-                "` expected: " + new_type->text() + "\n"
-                "but got: " + arg->stringify() + " which is " + typeOf(v)->text()
-            );
-
-            obj.values->values.push_back(std::move(v));
-        }
+        obj.values->values.push_back(std::move(v));
     }
 
-    if (type_idx != var->types.size())
-        util::error("All variant's values must be initialized in enum constructor: " + call->stringify());
 
 
-    // even though this function was meant for class object,
-    // we can still use it to help construct the enum
+
+    // size_t type_idx{};
+    // for (const auto& arg : call->args) {
+    //     if (type_idx >= var->members.size())
+    //             util::error("Too many arguments passed to constructor of enum: " + stringify(type) + "\nin constructor call:\n" + call->stringify());
+
+
+    //     if (const auto expand = dynamic_cast<const expr::Expansion*>(arg.get())) {
+    //         const value::Value pack = std::visit(*this, expand->pack->variant()).value;
+
+    //         if (not std::holds_alternative<value::Pack>(pack))
+    //             util::error("Expansion applied on a non-pack variable: " + arg->stringify());
+
+
+    //         for (const auto& v : get<value::Pack>(pack)->values) {
+    //             auto& [name, type] = var->members[type_idx++];
+    //             auto new_type = validateType(type);
+
+    //             typeCheck(v, new_type,
+    //                 "Type mis-match in constructor of:\n" + stringify(new_type) +
+    //                 "\nMember `" + std::to_string(type_idx) +
+    //                 "` expected: " + new_type->text() + "\n"
+    //                 "but got: " + arg->stringify() + " which is " + typeOf(v)->text()
+    //             );
+
+    //             obj.values->values.push_back(std::move(v));
+    //         }
+    //     }
+    //     else {
+    //         const value::Value v = std::visit(*this, std::move(arg)->variant()).value;
+    //         auto& [_, type] = var->members[type_idx++];
+    //         auto new_type = validateType(type); // is this.....fine??
+
+    //         typeCheck(v, new_type,
+    //             "Type mis-match in constructor of:\n" + stringify(new_type) +
+    //             "\nMember `" + std::to_string(type_idx) +
+    //             "` expected: " + new_type->text() + "\n"
+    //             "but got: " + arg->stringify() + " which is " + typeOf(v)->text()
+    //         );
+
+    //         obj.values->values.push_back(std::move(v));
+    //     }
+    // }
+
+    // if (type_idx != var->members.size())
+    //     util::error("All variant's values must be initialized in enum constructor: " + call->stringify());
+
+
+    // // even though this function was meant for class object,
+    // // we can still use it to help construct the enum
+    // // note that it's initializing methods and such, not variants' members
     initializeRestOfMembers(obj.members->members, var->fields->fields, 0);
     return obj;
 }
 
-value::Value Visitor::constructorCall(const expr::Call *call, value::Value var) {
-    auto type = validateType(get<type::TypePtr>(var));
+value::Value Visitor::constructorCall(const expr::Call *call, type::TypePtr type) {
+    // auto type = validateType(get<type::TypePtr>(var));
 
     if (type::isClass(type)) return constructClass(call, std::move(type));
 

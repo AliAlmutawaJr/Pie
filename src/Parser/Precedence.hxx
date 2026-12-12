@@ -15,10 +15,10 @@ namespace prec {
   inline constexpr auto BASE = 1 << 10; // 1024
 
   inline constexpr auto              LOW_VALUE = 0;
-  inline constexpr auto          KEYWORD_VALUE = 				  BASE     ;
-  inline constexpr auto            COMMA_VALUE = 		 KEYWORD_VALUE << 1;
+  inline constexpr auto            COMMA_VALUE = 				        BASE;
   inline constexpr auto       ASSIGNMENT_VALUE =            COMMA_VALUE << 1;
-  inline constexpr auto          CASCADE_VALUE =       ASSIGNMENT_VALUE << 1;
+  inline constexpr auto          KEYWORD_VALUE = 	   ASSIGNMENT_VALUE << 1;
+  inline constexpr auto          CASCADE_VALUE =          KEYWORD_VALUE << 1;
   inline constexpr auto               OR_VALUE =          CASCADE_VALUE << 1;
   inline constexpr auto              AND_VALUE =               OR_VALUE << 1;
   inline constexpr auto            BITOR_VALUE =              AND_VALUE << 1;

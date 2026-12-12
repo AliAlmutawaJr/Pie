@@ -752,8 +752,8 @@ void SemanticalAnalysis::operator()(expr::Enum *enumeration) {
 
         // choose one style and stick with it :/
         // for (const auto& type : variant.types) visitType(type);
-        // std::ranges::for_each(variant.types, [this] (const auto& t) { return visitType(t); });
-        std::ranges::for_each(variant.types, std::bind_front(&SemanticalAnalysis::visitType, this));
+        std::ranges::for_each(variant.members, [this] (const auto& m) { return visitType(m.type); });
+        // std::ranges::for_each(variant.types, std::bind_front(&SemanticalAnalysis::visitType, this));
     }
 
 

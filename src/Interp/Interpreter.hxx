@@ -23,9 +23,9 @@
 
 #include <stdx/tuple.hpp>
 
+
 #if not WEB_PIE
 #include <ffi.h>
-#include "FFI.hxx"
 #endif
 
 
@@ -418,6 +418,9 @@ public:
 
 
 
+    static std::vector<std::string> memberNames(const value::Value&);
+    std::optional<ValueType> memberOf(const value::Value&, const std::string&);
+
 
     // @pre-condition: values.reserve(n)
     template <bool TEST = false>
@@ -437,7 +440,13 @@ public:
             }
 
             for (const auto& [_, type, value_ptr] : object.second->members) {
+                // make sure to capture `self` when destructring a method!
+                if (std::holds_alternative<expr::Closure>(*value_ptr)) {
+                    get<expr::Closure>(*value_ptr).captureThis(object);
+                }
+
                 valuetypes.emplace_back(*value_ptr, type);
+                // valuetypes.emplace_back(*value_ptr, type);
             }
         }
         else if (std::holds_alternative<value::EnumObject>(value)) {
@@ -767,9 +776,20 @@ public:
         if (not list) return true;
 
 
-        const auto pack_index = [list] -> std::optional<size_t> {
-            for (size_t i{}; const auto& sub : list->patterns)
-                if (++i; dynamic_cast<const Pack*>(sub.get())) return i - 1;
+        // non-owning
+        std::vector<const expr::unpack::Pattern*> patterns, dotted;
+        for (const auto& sub : list->patterns) {
+            const auto e = dynamic_cast<const Expr*>(sub.get());
+            if (e and e->dotted) dotted.push_back(sub.get());
+            else               patterns.push_back(sub.get());
+        }
+
+
+        // only go through positional patterns.
+        // a pack can never be dotted (named or whatever)
+        const auto pack_index = [&patterns] -> std::optional<size_t> {
+            for (size_t i{}; const auto& sub : patterns)
+                if (++i; dynamic_cast<const Pack*>(sub)) return i - 1;
             return {};
         }();
 
@@ -784,25 +804,58 @@ public:
         }
         else unpackIntoList(expr_str, valuetypes, valuetype.value, at_least, pack_index.has_value());
 
+
+        // `.x` claims the first unclaimed value named `x`, and positional patterns fill what's left
+        const auto names = memberNames(valuetype.value);
+        std::vector<bool> taken(valuetypes.size());
+        for (const auto *sub : dotted) {
+            const auto name = static_cast<const Expr*>(sub)->expr->stringify();
+
+            std::optional<ValueType> member;
+            for (size_t i{}; i < names.size(); ++i) {
+                if (not taken[i] and names[i] == name) { // find the first non-taken member (single, lol incel)
+                    taken[i] = true;
+                    member = valuetypes[i];
+                    break;
+                }
+            }
+
+
+            if (not member) {
+                if constexpr (MODE == TEST or MODE == VARIADIC) return false;
+                else util::error("In Unpackment:\n" + expr_str() + "\nNo member named `" + name + "` in: " + value::stringify(og_value));
+            }
+
+            if (not matchPattern<MODE>(expr_str, sub, *member, record)) return false;
+        }
+
+        for (size_t i = taken.size(); i-- > 0;)
+            if (taken[i]) valuetypes.erase(valuetypes.begin() + i);
+
+        if (valuetypes.size() < patterns.size() - pack_index.has_value()) {
+            if constexpr (MODE == TEST or MODE == VARIADIC) return false;
+            else util::error("Unpacking more values than available: " + expr_str());
+        }
+
         const size_t size = valuetypes.size();
 
 
         if (not pack_index) {
-            for (const auto& [sub, vt] : std::views::zip(list->patterns, valuetypes))
-                if (not matchPattern<MODE>(expr_str, sub.get(), vt, record)) return false;
+            for (const auto& [sub, vt] : std::views::zip(patterns, valuetypes))
+                if (not matchPattern<MODE>(expr_str, sub, vt, record)) return false;
 
             return true;
         }
 
 
         const size_t leading_count  = *pack_index;
-        const size_t trailing_count = list->patterns.size() - leading_count - 1; // minus 1 for the pack
+        const size_t trailing_count = patterns.size() - leading_count - 1; // minus 1 for the pack
 
-        for (const auto& [sub, vt] : std::views::zip(list->patterns, valuetypes) | std::views::take(leading_count))
-            if (not matchPattern<MODE>(expr_str, sub.get(), vt, record)) return false;
+        for (const auto& [sub, vt] : std::views::zip(patterns, valuetypes) | std::views::take(leading_count))
+            if (not matchPattern<MODE>(expr_str, sub, vt, record)) return false;
 
 
-        if (const auto pack_pattern = dynamic_cast<const Pack*>(list->patterns[*pack_index].get()); pack_pattern->pattern) {
+        if (const auto pack_pattern = dynamic_cast<const Pack*>(patterns[*pack_index]); pack_pattern->pattern) {
             value::Value pack = value::makePack(
                 valuetypes
                 | std::views::drop(leading_count)
@@ -871,7 +924,7 @@ public:
         for (
             const auto& [sub, vt] :
             std::views::zip(
-                list->patterns | std::views::drop(list->patterns.size() - trailing_count),
+                list->patterns | std::views::drop(patterns.size()       - trailing_count),
                 valuetypes     | std::views::drop(size                  - trailing_count)
             )
         ) {
@@ -1988,20 +2041,39 @@ public:
 
 
 
-    // yields positional argument values one at a time, flattening `...` expansions
-    auto makeArgCursor(
-        const std::vector<pie::expr::ExprPtr>& args
-    ) {
-        return [
-            this,
-            &args,
-            arg_index  = size_t{},
-            curr       = size_t{},
-            pack_index = size_t{}
-        ]
-        (const bool syntax = false) mutable -> value::Value {
-            auto expand_at = expandWhere(args);
 
+    void positionalCall(
+        const expr::Closure& func,
+        std::vector<std::pair<expr::Closure::Param, type::TypePtr>> pos_params,
+        const std::optional<size_t>& pos_variadic_index,
+        std::vector<expr::ExprPtr> defaults,
+        const std::vector<pie::expr::ExprPtr>& args,
+        std::vector<std::pair<size_t, std::vector<value::Value>>> expand_at,
+        const size_t args_size,
+        ScopeGuard& sg,
+        value::Environment& args_env,
+        [[maybe_unused]] const auto& expr_str,
+        const bool currying = false
+    ) {
+        const size_t P = pos_params.size();
+        const size_t F = P - defaults.size();  // first defaulted param
+        const bool has_variadic = pos_variadic_index.has_value();
+        const auto v = has_variadic ? *pos_variadic_index : P;
+
+
+        const size_t slots         = P - has_variadic; // non-variadic params
+        const size_t variadic_size = has_variadic and args_size > slots ? args_size - slots : 0;
+        const size_t k             = args_size - variadic_size; // non-variadic params that get an arg
+        const bool   variadic_uses_default =
+            not currying and has_variadic and v >= F and variadic_size == 0 and k <= v;
+
+
+
+        auto next = [
+            this, &args,
+            expand_at = std::move(expand_at),
+            arg_index = size_t{}, curr = size_t{}, pack_index = size_t{}
+        ] (const bool syntax = false) mutable -> value::Value {
             const auto at_expansion = [&] {
                 return curr < expand_at.size() and arg_index == expand_at[curr].first;
             };
@@ -2027,41 +2099,8 @@ public:
 
             const auto& expr = args[arg_index++];
             return syntax ? value::Code{expr} : std::visit(*this, expr->variant()).value;
-            // if (syntax) val = ;
-            // else        val = ;
-            // return val;
         };
-    }
 
-
-
-    void positionalCall(
-        const expr::Closure& func,
-        std::vector<std::pair<expr::Closure::Param, type::TypePtr>> pos_params,
-        const std::optional<size_t>& pos_variadic_index,
-        std::vector<expr::ExprPtr> defaults,
-        const std::vector<pie::expr::ExprPtr>& args,
-        const size_t args_size,
-        ScopeGuard& sg,
-        value::Environment& args_env,
-        [[maybe_unused]] const auto& expr_str,
-        const bool currying = false
-    ) {
-        const size_t P = pos_params.size();
-        const size_t F = P - defaults.size();  // first defaulted param
-        const bool has_variadic = pos_variadic_index.has_value();
-        const auto v = has_variadic ? *pos_variadic_index : P;
-
-
-        const size_t slots         = P - has_variadic; // non-variadic params
-        const size_t variadic_size = has_variadic and args_size > slots ? args_size - slots : 0;
-        const size_t k             = args_size - variadic_size; // non-variadic params that get an arg
-        const bool   variadic_uses_default =
-            not currying and has_variadic and v >= F and variadic_size == 0 and k <= v;
-
-
-
-        auto next = makeArgCursor(args);
 
         auto resolveParamType = [this](const expr::Closure& func, const size_t p, type::TypePtr& type, value::Environment& args_env) {
             if (findType(func, p, type)) {
@@ -2177,6 +2216,7 @@ public:
         const expr::Closure& func,
         std::vector<expr::ExprPtr> defaults,
         std::vector<expr::ExprPtr> args,
+        std::vector<std::pair<size_t, std::vector<value::Value>>> expand_at,
         const size_t args_size
     );
 
@@ -2204,13 +2244,13 @@ public:
 
 
 
-    value::Value constructClass(const expr::Call *call, const type::TypePtr& type);
+    value::Value constructClass(const expr::Call *call, type::TypePtr);
 
 
-    value::Value constructEnumVariant(const expr::Call *call, const type::TypePtr& type);
+    value::Value constructEnumVariant(const expr::Call *call, type::TypePtr);
 
 
-    value::Value constructorCall(const expr::Call *call, value::Value var);
+    value::Value constructorCall(const expr::Call *call, type::TypePtr);
 
 
 

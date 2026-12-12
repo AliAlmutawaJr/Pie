@@ -627,8 +627,11 @@ namespace unpack {
 Pattern::Pattern(type::TypePtr type, ExprPtr value) noexcept
 : type{std::move(type)}, value{std::move(value)} { }
 
-Expr::Expr(ExprPtr e, type::TypePtr type, ExprPtr value) noexcept
-: Pattern{std::move(type), std::move(value)}, expr{std::move(e)} { }
+// Expr::Expr(ExprPtr e, type::TypePtr type, ExprPtr value) noexcept
+// : Pattern{std::move(type), std::move(value)}, expr{std::move(e)} { }
+
+Expr::Expr(const bool d, ExprPtr e, type::TypePtr type, ExprPtr value) noexcept
+: Pattern{std::move(type), std::move(value)}, dotted{d}, expr{std::move(e)} { }
 
 List::List(Patterns p, type::TypePtr type, ExprPtr value) noexcept
 : Pattern{std::move(type), std::move(value)}, patterns{std::move(p)} { }
@@ -642,8 +645,10 @@ Syntax::Syntax(ExprPtr e, std::vector<std::shared_ptr<Hole>> hs) noexcept
 std::string stringifyPattern(const unpack::Pattern *pattern, const size_t indent) {
     std::string s;
     if (auto expr = dynamic_cast<const unpack::Expr*>(pattern)) {
-        if (expr->expr)
-            s = expr->expr->stringify();
+        if (expr->expr) {
+            if (expr->dotted) s = ".";
+            s += expr->expr->stringify();
+        }
     }
     else if (auto list = dynamic_cast<const unpack::List*>(pattern)) {
         s += '{';
@@ -989,8 +994,13 @@ std::string Enum::stringify(const size_t indent) const {
     const auto stringifyVariant = [] (const Variant& var, const size_t indent) {
         std::string s = var.name + " {\n";
         const std::string space(indent + 4, ' ');
-        for (std::string comma; const auto& type : var.types) {
-            s += comma + space + type->text(indent + 4);
+        for (std::string comma; const auto& member : var.members) {
+            s += comma + space;
+
+            if (not member.name.empty()) s += member.name + ": ";
+
+            s += member.type->text(indent + 4);
+
             comma = ",\n";
         }
 
@@ -1044,10 +1054,11 @@ bool Enum::matches(Expr* code, Captures& captures) const {
 
     for (const auto& [mine, theirs] : std::views::zip(variants, that->variants)) {
         if (mine.name != theirs.name) return false;
-        if (mine.types.size() != theirs.types.size()) return false;
+        if (mine.members.size() != theirs.members.size()) return false;
 
-        for (const auto& [t1, t2] : std::views::zip(mine.types, theirs.types))
-            if (not typeMatches(t1, t2, captures)) return false;
+        for (const auto& [m1, m2] : std::views::zip(mine.members, theirs.members)) {
+            if (m1.name != m2.name or not typeMatches(m1.type, m1.type, captures)) return false;
+        }
     }
 
     for (const auto& [mine, theirs] : std::views::zip(fields, that->fields)) {
@@ -1065,9 +1076,11 @@ bool Enum::matches(Expr* code, Captures& captures) const {
 ExprPtr Enum::fillWith(const Fillings& fillings) const {
     auto copy = std::make_shared<Enum>(*this);
 
-    for (auto& var : copy->variants)
-        for (auto& type : var.types)
+    for (auto& var : copy->variants) {
+        for (auto& [_, type] : var.members) {
             type = fillType(type, fillings);
+        }
+    }
 
 
     for (auto& [_, type, value] : copy->fields) {

@@ -292,13 +292,18 @@ namespace type {
 
     // * Enum Variant * //
     std::string EnumVariant::text(const size_t indent) const {
-        if (types.empty()) return name + " { }";
+        if (members.empty()) return name + " { }";
 
         std::string s = name + " {\n";
 
         const std::string space(indent + 4, ' ');
-        for (std::string comma = "\n"; const auto& type : types) {
-            s += space + type->text(indent + 4);
+        for (std::string comma = "\n"; const auto& [name, type] : members) {
+            s += space;
+
+            if (not name.empty()) s += name + ": ";
+
+            s += type->text(indent + 4);
+
             s += comma;
             comma = ",\n";
         }
@@ -307,7 +312,7 @@ namespace type {
     }
 
     bool EnumVariant::involvesT(const Type& T) const {
-        return std::ranges::any_of(types, [&T] (const auto& t) { return t->involvesT(T); });
+        return std::ranges::any_of(members, [&T] (const auto& t) { return t.type->involvesT(T); });
     }
 
     bool EnumVariant::typeCheck(interp::Visitor *visitor, const value::Value& v, const TypePtr&) const {
@@ -317,12 +322,12 @@ namespace type {
         const auto& obj_type = isEnumVariant(obj.type);
 
         return name == obj_type->name
-            and types.size() == obj.values->values.size()
+            and members.size() == obj.values->values.size()
             and std::ranges::all_of(
-                std::views::zip(types, obj.values->values),
+                std::views::zip(members, obj.values->values),
                 [visitor] (const auto& pair) {
-                    const auto& [type, value] = pair;
-                    return type->typeCheck(visitor, value, visitor->typeOf(value));
+                    const auto& [member, value] = pair;
+                    return member.type->typeCheck(visitor, value, visitor->typeOf(value));
                 }
             );
             // todo: check the members structurally!
@@ -391,10 +396,10 @@ namespace type {
         const auto found = std::ranges::find(variants, enum_type->name, &EnumVariant::name);
         if (found == variants.end()) return false;
 
-        if (enum_value.values->values.size() != found->types.size()) return false;
+        if (enum_value.values->values.size() != found->members.size()) return false;
 
-        for (const auto& [value, type] : std::views::zip(enum_value.values->values, found->types)) {
-            if (not type->typeCheck(v, value, v->typeOf(value))) return false;
+        for (const auto& [value, member] : std::views::zip(enum_value.values->values, found->members)) {
+            if (not member.type->typeCheck(v, value, v->typeOf(value))) return false;
         }
 
         return true;
