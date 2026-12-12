@@ -54,24 +54,20 @@ If you're a windows dev and would like to contribute to Pie, writing a guide on 
 
 
 ### Todo (in order of priority)
-- [ ] Constructor named argument
-- [ ] Universal Access!
 - [ ] Clean up `ClassValue` (internal)
 - [ ] value::Function (instead of re-using expr::Closure)
 - [ ] Overloading Dot Operator (x.y)
 - [ ] Add generators/coroutines!
 - [ ] Improve error messages (add line and column numbers)
 - [ ] LSP
-- [ ] Named Arguments for class constructors!
 - [ ] Design a system for variadic operators
-- [ ] Encode parameter's default value within the type system `= ...`
+- [ ] Encode parameter's default value within the type system `= x`
 - [ ] Make `=` and `=>` overloadable
 - [ ] World domination
 - [ ] Better File IO
 - [ ] Bind parameter zones directly instead of flattening (internal)
 - [ ] Simplify Closure Captures without performance penalty (internal)
 - [ ] Breaking Out of Nested Loops
-- [ ] Clean up builtin functions code (internal)
 - [ ] `Expr::involveName()` seems to be not exhastive, especially with Closure. Check it.
 - [ ] Fix builtin reset (value-reset, reset/name-reset) 
 - [ ] Move from Make to Bake
@@ -81,6 +77,9 @@ If you're a windows dev and would like to contribute to Pie, writing a guide on 
 ---
 
 ### Done
+- [x] Clean up builtin functions code (internal)
+- [x] Named Arguments for class constructors!
+- [x] Universal Access!
 - [x] Added Enums!
 - [x] Add pattern matching against code!
 - [x] Positional-only and kw-only parameters
