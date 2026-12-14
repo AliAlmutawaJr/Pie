@@ -1644,12 +1644,14 @@ ExprPtr Namespace::fillWith(const Fillings& fillings) const {
 
 Node Namespace::variant() { return this; }
 
-Use::Use(bool g, std::vector<std::string> ns, std::string n, util::SourceSpan sp) noexcept
+
+
+Use::Use(bool g, std::vector<std::string> ns, ExprPtr e, util::SourceSpan sp) noexcept
 :
 Expr{std::move(sp)},
 global{g},
 spaces{std::move(ns)},
-name{std::move(n)}
+expr{std::move(e)}
 { }
 
 std::string Use::stringify(const size_t) const {
@@ -1658,12 +1660,12 @@ std::string Use::stringify(const size_t) const {
     for (const auto& space : spaces)
         s += space + "::";
 
-    return (global ? "use ::" : "use " ) + s + name.name;
+    return (global ? "use ::" : "use " ) + s + expr->stringify();
 }
 
 bool Use::matches(Expr* code, Captures&) const {
     const auto* that = dynamic_cast<const Use*>(code);
-    return that and global == that->global and name.name == that->name.name and spaces == that->spaces;
+    return that and global == that->global and expr->stringify() == that->expr->stringify() and spaces == that->spaces;
 }
 
 bool Use::involvesName(const std::string_view sv) const {
@@ -1786,27 +1788,29 @@ bool Import::involvesName(const std::string_view) const { return false; }
 
 Node Import::variant() { return this; }
 
-SpaceAccess::SpaceAccess(bool g, std::vector<std::string> s, std::string n, util::SourceSpan sp) noexcept
+
+
+SpaceAccess::SpaceAccess(bool g, std::vector<std::string> s, ExprPtr e, util::SourceSpan sp) noexcept
 :
 Expr{std::move(sp)},
 global{g},
 spaces{std::move(s)},
-name{std::move(n)}
+expr{std::move(e)}
 { }
 
-std::string SpaceAccess::stringify(const size_t) const {
+std::string SpaceAccess::stringify(const size_t indent) const {
 
     std::string s;
 
     for (const auto& sp : spaces)
         s += sp + "::";
 
-    return (global ? "::" : "") + s + name.name;
+    return (global ? "::" : "") + s + expr->stringify(indent + 4);
 }
 
 bool SpaceAccess::matches(Expr* code, Captures&) const {
     const auto* that = dynamic_cast<const SpaceAccess*>(code);
-    return that and global == that->global and spaces == that->spaces and name.name == that->name.name;
+    return that and global == that->global and spaces == that->spaces and expr->stringify() == that->expr->stringify();
 }
 
 bool SpaceAccess::involvesName(const std::string_view) const {
@@ -1814,6 +1818,8 @@ bool SpaceAccess::involvesName(const std::string_view) const {
 }
 
 Node SpaceAccess::variant() { return this; }
+
+
 
 Grouping::Grouping(ExprPtr e, util::SourceSpan sp) noexcept
 :

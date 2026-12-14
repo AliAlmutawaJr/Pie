@@ -332,14 +332,14 @@ public:
     ValueType spaceAccessUnpackment(const auto& expr_str, expr::SpaceAccess *sa, const value::Value& value) {
         const auto space = findNS(sa->spaces, sa->global);
 
-        auto [_, __, type] = space->members[sa->name.ID];
+        auto [_, __, type] = space->members[sa->expr->var_ID];
 
-        *get<value::ValuePtr>(space->members[sa->name.ID]) = typeCheck(value, type,
+        *get<value::ValuePtr>(space->members[sa->expr->var_ID]) = typeCheck(value, type,
             "In unpackment: " + expr_str() +
             "\nType mis-match! Variable `" + sa->stringify() + "` expected: " + type->text() + ", got: " + typeOf(value)->text()
         );
 
-        return {*get<value::ValuePtr>(space->members[sa->name.ID]), type};
+        return {*get<value::ValuePtr>(space->members[sa->expr->var_ID]), type};
     }
 
 

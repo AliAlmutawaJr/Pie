@@ -789,9 +789,9 @@ Visitor::ValueType Visitor::spaceAccessAssign(const expr::Assignment *ass, expr:
 
     const auto space = findNS(sa->spaces, sa->global);
     if (space) {
-        auto [_, __, type] = space->members[sa->name.ID];
+        auto [_, __, type] = space->members[sa->expr->var_ID];
 
-        *get<value::ValuePtr>(space->members[sa->name.ID]) = typeCheck(value, type,
+        *get<value::ValuePtr>(space->members[sa->expr->var_ID]) = typeCheck(value, type,
             "In assignment: " + ass->stringify() +
             "\nType mis-match! Expected: " + type->text() + ", got: " + typeOf(value)->text()
         );
@@ -799,18 +799,18 @@ Visitor::ValueType Visitor::spaceAccessAssign(const expr::Assignment *ass, expr:
         // was this a bug??
         // *get<value::ValuePtr>(space->members[sa->name.ID]) = std::move(value);
 
-        return {*get<value::ValuePtr>(space->members[sa->name.ID]), type};
+        return {*get<value::ValuePtr>(space->members[sa->expr->var_ID]), type};
     }
 
     // global access
 
-    if (env.front()->env.contains(sa->name.ID)) {
-        const auto& var = env.front()->env.at(sa->name.ID);
+    if (env.front()->env.contains(sa->expr->var_ID)) {
+        const auto& var = env.front()->env.at(sa->expr->var_ID);
         *get<1>(var) = std::move(value);
         return {*get<value::ValuePtr>(var), get<type::TypePtr>(var)};
     }
 
-    util::error<except::NameLookup>("Name: `::" + sa->name.name + "` not found!");
+    util::error<except::NameLookup>("Name: `::" + sa->expr->stringify() + "` not found!");
 }
 
 Visitor::ValueType Visitor::refAssign(const expr::Assignment *ass, const expr::Name* name) {
@@ -1453,12 +1453,12 @@ Visitor::ValueType Visitor::operator()(const expr::Use *use) {
     // lexical scoping must've taken care of that!
     // if (not space->members.contains(use->name.ID)) util::error("Name `" + use->name.name + "` not found in space " + space->name);
 
-    const auto& member = space->members.at(use->name.ID);
+    const auto& member = space->members.at(use->expr->var_ID);
 
     const auto& value_ptr = get<value::ValuePtr>(member);
     const auto& type      = get< type::TypePtr>(member);
 
-    addVar(use->name.name, use->name.ID, value_ptr, type::builtins::Any(), space);
+    addVar(use->expr->stringify(), use->expr->var_ID, value_ptr, type::builtins::Any(), space);
 
     return {*value_ptr, type};
 }
@@ -1781,13 +1781,13 @@ Visitor::ValueType Visitor::operator()(const expr::SpaceAccess *sa) {
 
     const auto space = findNS(sa->spaces, sa->global);
     if (space) {
-        const auto& member = space->members[sa->name.ID];
+        const auto& member = space->members[sa->expr->var_ID];
         return {*get<value::ValuePtr>(member), get<type::TypePtr>(member)};
     }
 
     // global access
     // we can deref since static analysis gurantees the variable existence
-    return *getVar(sa->name.ID, LAZY(sa->name.name));
+    return *getVar(sa->expr->var_ID, LAZY(sa->expr->stringify()));
 
 }
 

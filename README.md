@@ -54,7 +54,7 @@ If you're a windows dev and would like to contribute to Pie, writing a guide on 
 
 
 ### Todo (in order of priority)
-- [ ] Namespace Universal Access;
+- [ ] Nested Namespace Declaration
 - [ ] Operator References
 - [ ] Clean up `ClassValue` (internal)
 - [ ] value::Function (instead of re-using expr::Closure)
@@ -79,6 +79,7 @@ If you're a windows dev and would like to contribute to Pie, writing a guide on 
 ---
 
 ### Done
+- [x] Namespace Universal Access
 - [x] Clean up builtin functions code (internal)
 - [x] Named Arguments for class constructors!
 - [x] Universal Access!

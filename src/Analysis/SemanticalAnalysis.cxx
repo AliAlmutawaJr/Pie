@@ -195,15 +195,15 @@ void SemanticalAnalysis::spaceAccessAssign(expr::SpaceAccess *acc, expr::Assignm
     const auto space = findSpace(acc->spaces, acc->global);
     if (not space) { // global access `::x`
         for (const auto& [name, id] : env.front().first.vars) {
-            if (name == acc->name.name) {
-                acc->name.ID = id;
+            if (name == acc->expr->stringify()) {
+                acc->expr->var_ID = id;
                 break;
             }
         }
     }
     else for (const auto& [name, id] : space->members) {
-        if (name == acc->name.name) {
-            acc->name.ID = id;
+        if (name == acc->expr->stringify()) {
+            acc->expr->var_ID = id;
             break;
         }
     }
@@ -1017,14 +1017,14 @@ void SemanticalAnalysis::operator()(expr::Use *use) {
 
     // for (const auto& [var, id] : namespaces[fullName(space)]) {
     for (const auto& [var, id] : space->members) {
-        if (var == use->name.name) {
-            use->name.ID = id;
+        if (var == use->expr->stringify()) {
+            use->expr->var_ID = id;
             addVar(var, id);
             return;
         }
     }
 
-    util::error<except::NameLookup>("Name " + use->name.name + " not found in space " + stringify(use->spaces));
+    util::error<except::NameLookup>("Name " + use->expr->stringify() + " not found in space " + stringify(use->spaces));
 }
 
 
@@ -1033,25 +1033,26 @@ void SemanticalAnalysis::operator()(expr::SpaceAccess *acc) {
     const auto space = findSpace(acc->spaces, acc->global);
 
 
+    const auto member = acc->expr->stringify();
     if (not space) { // global access
         const auto& globals = env.front().first.vars;
-        if (const auto it = globals.find(acc->name.name); it != globals.end()) {
-            acc->name.ID = it->second;
+        if (const auto it = globals.find(member); it != globals.end()) {
+            acc->expr->var_ID = it->second;
             return;
         }
-        util::error<except::NameLookup>("Name `" + acc->name.name + "` not found in the global scope");
+        util::error<except::NameLookup>("Name `" + member + "` not found in the global scope");
     }
 
 
     // for (const auto& [var, id] : namespaces[fullName(space)]) {
     for (const auto& [var, id] : space->members) {
-        if (var == acc->name.name) {
-            acc->name.ID = id;
+        if (var == member) {
+            acc->expr->var_ID = id;
             return;
         }
     }
 
-    util::error<except::NameLookup>("Name `" + acc->name.name + "` not found in space " + stringify(acc->spaces));
+    util::error<except::NameLookup>("Member `" + member + "` not found in space " + stringify(acc->spaces));
 }
 
 

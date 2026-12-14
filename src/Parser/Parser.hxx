@@ -313,6 +313,13 @@ public:
             // global namespace
             case SCOPE_RESOLVE: {
                 constexpr auto GLOBAL_ACCESS = true;
+
+                if (match(L_BRACE)) {
+                    util::Deferred _{[this] { consume(R_BRACE); }};
+
+                    return std::make_shared<expr::SpaceAccess>(GLOBAL_ACCESS, std::vector<std::string>{}, parseExpr());
+                }
+
                 return namespaceAccess<GLOBAL_ACCESS>(consume(NAME).text);
             }
 
@@ -1104,15 +1111,29 @@ public:
         std::vector<std::string> spaces;
         spaces.push_back(std::move(first)); // not initialized with std::init_list bc it can't be moved from
 
-        // non-global access have already parsed the 1st SCOPE_RESOLVE
-        if constexpr (not GLOBAL_ACCESS) spaces.push_back(consume(NAME).text);
+        if constexpr (not GLOBAL_ACCESS) {
+            if (match(L_BRACE)) {
+                util::Deferred _{[this] { consume(R_BRACE); }};
+                return std::make_shared<expr::SpaceAccess>(GLOBAL_ACCESS, std::move(spaces), parseExpr());
+            }
 
-        while (match(SCOPE_RESOLVE)) spaces.push_back(consume(NAME).text);
+            spaces.push_back(consume(NAME).text);
+        }
+
+
+        while (match(SCOPE_RESOLVE)) {
+            if (match(L_BRACE)) {
+                util::Deferred _{[this] { consume(R_BRACE); }};
+                return std::make_shared<expr::SpaceAccess>(GLOBAL_ACCESS, std::move(spaces), parseExpr());
+            }
+
+            spaces.push_back(consume(NAME).text);
+        }
 
         std::string name = std::move(spaces).back();
         spaces.pop_back();
 
-        return std::make_shared<expr::SpaceAccess>(GLOBAL_ACCESS, std::move(spaces), std::move(name));
+        return std::make_shared<expr::SpaceAccess>(GLOBAL_ACCESS, std::move(spaces), std::make_shared<expr::Name>(std::move(name)));
     }
 
 
@@ -1128,7 +1149,12 @@ public:
 
 
         bool pull_ops = true;
-        while (pull_ops and check(NAME)) {
+        while (pull_ops) {
+            if (match(L_BRACE)) {
+                util::Deferred _{[this] { consume(R_BRACE); }};
+                return std::make_shared<expr::Use>(global_access, std::move(spaces), parseExpr());
+            }
+
             spaces.push_back(consume(NAME).text);
             pull_ops = match(SCOPE_RESOLVE);
         }
@@ -1153,7 +1179,7 @@ public:
         std::string name = std::move(spaces).back();
         spaces.pop_back();
 
-        return std::make_shared<expr::Use>(global_access, std::move(spaces), std::move(name));
+        return std::make_shared<expr::Use>(global_access, std::move(spaces), std::make_shared<expr::Name>(std::move(name)));
     }
 
 

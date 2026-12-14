@@ -805,9 +805,9 @@ struct Use : Expr {
     bool global;
     // last name is not a space
     std::vector<std::string> spaces;
-    StringID name;
+    ExprPtr expr;
 
-    Use(bool g, std::vector<std::string> ns, std::string n, util::SourceSpan sp = {}) noexcept;
+    Use(bool g, std::vector<std::string>, ExprPtr, util::SourceSpan sp = {}) noexcept;
 
 
     std::string stringify(const size_t = 0) const override;
@@ -880,10 +880,10 @@ struct Import : Expr {
 struct SpaceAccess : Expr {
     bool global;
     std::vector<std::string> spaces;
-    StringID name;
+    ExprPtr expr;
 
 
-    SpaceAccess(bool g, std::vector<std::string> s, std::string n, util::SourceSpan sp = {}) noexcept;
+    SpaceAccess(bool global, std::vector<std::string>, ExprPtr, util::SourceSpan = {}) noexcept;
 
     std::string stringify(const size_t = 0) const override;
 

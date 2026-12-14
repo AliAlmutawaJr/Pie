@@ -105,7 +105,7 @@ struct Deferred {
     F f;
 
     Deferred(std::invocable auto func) : f{std::move(func)} {};
-    ~Deferred() { f(); }
+    ~Deferred() noexcept(noexcept(f())) { f(); }
 };
 
 template <typename F>

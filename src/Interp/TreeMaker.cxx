@@ -461,7 +461,7 @@ namespace interp {
             {"node", "use"},
             {"global", use->global},
             {"spaces", listOf(use->spaces)},
-            {"name", use->name.name},
+            {"member", use->expr->stringify()},
         });
     }
 
@@ -470,7 +470,7 @@ namespace interp {
             {"node", "space_access"},
             {"global", sa->global},
             {"spaces", listOf(sa->spaces)},
-            {"name", sa->name.name},
+            {"member", sa->expr->stringify()},
         });
     }
 
