@@ -52,6 +52,75 @@
 */
 
 
+TEST_CASE("Universal Namespace Access", "[Space]") {
+{
+    const auto src = R"PIE(
+space x { 5 = 1; };
+__builtin_print(x::{5});
+)PIE";
+
+    REQUIRE(pie::test::run(src) == "1");
+}
+{
+    const auto src = R"PIE(
+space x { 5 = 1; };
+__builtin_print(x::5);
+)PIE";
+
+    REQUIRE_THROWS(pie::test::run(src));
+}
+{
+    const auto src = R"PIE(
+space sabsab {
+    infix + = (a, b) => __builtin_add(a, b);
+    x = 1;
+    x + 5 = 10;
+};
+
+__builtin_print(sabsab::{x + 5});
+)PIE";
+
+    REQUIRE(pie::test::run(src) == "10");
+}
+{
+    const auto src = R"PIE(
+space ns {
+    infix + = (a, b) => __builtin_add(a, b);
+    x = 1;
+    x + 5 = 10;
+};
+
+__builtin_print(ns::{x + 5});
+__builtin_print(1 + 2);
+)PIE";
+
+    REQUIRE_THROWS(pie::test::run(src));
+}
+}
+
+
+TEST_CASE("Operator Visibility Across different Declrations of The Same Namespace", "[Space][Operator]") {
+{
+    const auto src = R"PIE(
+
+space x {
+    infix + = (_, _) => "worked!";
+};
+
+space x {
+    b = 2 + 3;
+};
+
+
+use x::b;
+__builtin_print(b);
+)PIE";
+
+    REQUIRE(pie::test::run(src) == "worked!");
+}
+}
+
+
 TEST_CASE("Named Destructuring introducing Packs", "[Unpack][Pack]") {
 {
     const auto src = R"PIE(

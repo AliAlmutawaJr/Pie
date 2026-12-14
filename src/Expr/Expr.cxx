@@ -1610,6 +1610,9 @@ ExprPtr Access::fillWith(const Fillings& fillings) const {
 
 Node Access::variant() { return this; }
 
+
+
+
 Namespace::Namespace(std::string n, std::vector<ExprPtr> exprs, util::SourceSpan sp) noexcept
 :
 Expr{std::move(sp)},
@@ -1646,6 +1649,7 @@ Node Namespace::variant() { return this; }
 
 
 
+
 Use::Use(bool g, std::vector<std::string> ns, ExprPtr e, util::SourceSpan sp) noexcept
 :
 Expr{std::move(sp)},
@@ -1674,7 +1678,9 @@ bool Use::involvesName(const std::string_view sv) const {
 
 Node Use::variant() { return this; }
 
-UseSpace::UseSpace(bool g, std::vector<std::string> ns, bool ops, util::SourceSpan sp) noexcept
+
+
+UseSpace::UseSpace(const bool g, std::vector<std::string> ns, const bool ops, util::SourceSpan sp) noexcept
 :
 Expr{std::move(sp)},
 global{g},

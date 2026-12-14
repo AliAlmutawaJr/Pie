@@ -1123,15 +1123,17 @@ public:
 
 
 
-    ValueType operator()(const expr::Namespace *ns);
+    ValueType operator()(const expr::Namespace*);
 
 
-    ValueType operator()(const expr::Use *use);
-
-    ValueType operator()(const expr::UseSpace *use);
+    ValueType operator()(const expr::Use*);
 
 
-    ValueType operator()(const expr::UseFix *use);
+    void pullOperators(const NameSpace*);
+    ValueType operator()(const expr::UseSpace*);
+
+
+    ValueType operator()(const expr::UseFix*);
 
 
 

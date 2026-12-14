@@ -78,7 +78,7 @@ const std::shared_ptr<expr::Fix>& Visitor::findOp(const std::string& op, const s
         if (e->nonpre_op_env.contains(op)) return e->nonpre_op_env.at(op);
     }
 
-    // util::error("Operator `" + op + "` not found!");
+    // Operator `op` not found!
     util::error(loc);
 }
 
@@ -1394,6 +1394,7 @@ void Visitor::addSpace(const std::string& name) {
     }
 
     current_space.push_back(ns);
+    pullOperators(ns);
 
     scope();
 }
@@ -1463,6 +1464,17 @@ Visitor::ValueType Visitor::operator()(const expr::Use *use) {
     return {*value_ptr, type};
 }
 
+
+void Visitor::pullOperators(const NameSpace *ns) {
+    for (const auto& [name, prefix_op] : ns->prefix_op_env) {
+        env.back()->prefix_op_env[name] = prefix_op;
+    }
+    for (const auto& [name, op] : ns->op_env) {
+        env.back()->nonpre_op_env[name] = op;
+    }
+}
+
+
 Visitor::ValueType Visitor::operator()(const expr::UseSpace *use) {
     if (const auto& var = getVar(use->var_ID, liftName(use)); var) return *var;
 
@@ -1496,14 +1508,7 @@ Visitor::ValueType Visitor::operator()(const expr::UseSpace *use) {
 
 
     // `use space ns::;` always wil pull ALL OPS
-    if (use->pull_ops) {
-        for (const auto& [name, prefix_op] : ns->prefix_op_env) {
-            env.back()->prefix_op_env[name] = prefix_op;
-        }
-        for (const auto& [name, op] : ns->op_env) {
-            env.back()->nonpre_op_env[name] = op;
-        }
-    }
+    if (use->pull_ops) pullOperators(ns);
 
 
 

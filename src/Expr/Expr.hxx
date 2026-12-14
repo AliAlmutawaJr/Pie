@@ -827,7 +827,7 @@ struct UseSpace : Expr {
     bool pull_ops;
 
 
-    UseSpace(bool g, std::vector<std::string> ns, bool ops, util::SourceSpan sp = {}) noexcept;
+    UseSpace(const bool g, std::vector<std::string> ns, const bool ops, util::SourceSpan sp = {}) noexcept;
 
 
     std::string stringify(const size_t = 0) const override;

@@ -1113,7 +1113,10 @@ public:
 
         if constexpr (not GLOBAL_ACCESS) {
             if (match(L_BRACE)) {
-                util::Deferred _{[this] { consume(R_BRACE); }};
+                scope();
+                pullOperators(findSpace(spaces));
+                util::Deferred _{[this] { consume(R_BRACE); unscope(); }};
+
                 return std::make_shared<expr::SpaceAccess>(GLOBAL_ACCESS, std::move(spaces), parseExpr());
             }
 
@@ -1123,7 +1126,10 @@ public:
 
         while (match(SCOPE_RESOLVE)) {
             if (match(L_BRACE)) {
-                util::Deferred _{[this] { consume(R_BRACE); }};
+                scope();
+                pullOperators(findSpace(spaces));
+                util::Deferred _{[this] { consume(R_BRACE); unscope(); }};
+
                 return std::make_shared<expr::SpaceAccess>(GLOBAL_ACCESS, std::move(spaces), parseExpr());
             }
 
@@ -1151,9 +1157,14 @@ public:
         bool pull_ops = true;
         while (pull_ops) {
             if (match(L_BRACE)) {
-                util::Deferred _{[this] { consume(R_BRACE); }};
+                scope();
+                pullOperators(findSpace(spaces));
+                util::Deferred _{[this] { consume(R_BRACE); unscope(); }};
+
                 return std::make_shared<expr::Use>(global_access, std::move(spaces), parseExpr());
             }
+
+            if (not check(NAME)) break;
 
             spaces.push_back(consume(NAME).text);
             pull_ops = match(SCOPE_RESOLVE);
@@ -1183,6 +1194,15 @@ public:
     }
 
 
+    void pullOperators(const NameSpace *space) {
+        for (const auto& [op_name, op] : space->ops) {
+            env.back().first.op_env[op_name] = op->clone();
+        }
+        for (const auto& [op_name, op] : space->prefix_ops) {
+            env.back().first.prefix_op_env[op_name] = op->clone();
+        }
+    }
+
     expr::ExprPtr useSpace() {
         using enum token::TokenKind;
         const bool global_access = match(SCOPE_RESOLVE);
@@ -1195,16 +1215,7 @@ public:
         } while (pull_ops and check(NAME));
 
 
-        if (pull_ops) {
-            const auto space = findSpace(spaces, global_access);
-
-            for (const auto& [op_name, op] : space->ops) {
-                env.back().first.op_env[op_name] = op->clone();
-            }
-            for (const auto& [op_name, op] : space->prefix_ops) {
-                env.back().first.prefix_op_env[op_name] = op->clone();
-            }
-        }
+        if (pull_ops) pullOperators(findSpace(spaces, global_access));
 
 
         return std::make_shared<expr::UseSpace>(global_access, std::move(spaces), pull_ops);
@@ -3285,6 +3296,7 @@ public:
 
 
         current_space.push_back(ns);
+        pullOperators(ns);
         scope();
     }
 
