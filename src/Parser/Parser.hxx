@@ -264,7 +264,7 @@ public:
                         // change the name so that it get's made into a expr::Name without the extra prefix
                         token.text = token.text.substr(expr::HOLE_PREFIX.size());
                         // explicitly doesn't return
-                        [[fallthrough]]; // is this even allowed? lmao
+                        // [[fallthrough]]; // is this even allowed? lmao
                     }
                     else if (token.text.starts_with(expr::HOLE_PREFIX)) {
                         auto name = std::make_shared<expr::Name>(token.text.substr(expr::HOLE_PREFIX.size()), token.span);

@@ -4511,11 +4511,6 @@ value::Value Visitor::evaluateBuiltin(
             util::error("`__builtin_decltype` takes in 1 argument only: "  + call->stringify());
 
         return declType({args.front()->stringify(), args.front()->var_ID});
-
-        // const auto *name = dynamic_cast<expr::Name*>(args[0].get());
-        // if (not name)
-        //     util::error("`__builtin_decltype` takes in proper names ony: " + call->stringify());
-        // return declType({name->name, name->var_ID});
     }
 
 
