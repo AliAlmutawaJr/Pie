@@ -1067,6 +1067,8 @@ void SemanticalAnalysis::operator()(expr::Grouping *group) {
 }
 
 
+void SemanticalAnalysis::operator()(expr::OpRef*) { }
+
 
 void SemanticalAnalysis::operator()(expr::UnaryOp *up) {
     if (auto id = findVariable(up->stringify())) {

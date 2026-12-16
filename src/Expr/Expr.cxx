@@ -4,6 +4,7 @@
 #include <ranges>
 
 #include "../Utils/utils.hxx"
+#include "Lex/Token.hxx"
 
 namespace pie::expr {
 
@@ -32,7 +33,7 @@ Num::Num(std::string n, util::SourceSpan sp) noexcept : Expr{std::move(sp)}, num
 
 std::string Num::stringify(const size_t) const { return num; }
 
-bool Num::matches(Expr* code, Captures&) const {
+bool Num::matches(Expr *code, Captures&) const {
     const auto* that = dynamic_cast<const Num*>(code);
     return that and num == that->num;
 }
@@ -48,7 +49,7 @@ Bool::Bool(const bool b, util::SourceSpan sp) noexcept : Expr{std::move(sp)}, bo
 
 std::string Bool::stringify(const size_t) const { return boolean ? "true" : "false"; }
 
-bool Bool::matches(Expr* code, Captures&) const {
+bool Bool::matches(Expr *code, Captures&) const {
     const auto* that = dynamic_cast<const Bool*>(code);
     return that and boolean == that->boolean;
 }
@@ -64,7 +65,7 @@ String::String(std::string s, util::SourceSpan sp) noexcept : Expr{std::move(sp)
 
 std::string String::stringify(const size_t) const { return '"' + str + '"'; }
 
-bool String::matches(Expr* code, Captures&) const {
+bool String::matches(Expr *code, Captures&) const {
     const auto* that = dynamic_cast<const String*>(code);
     return that and str == that->str;
 }
@@ -94,7 +95,7 @@ std::string FString::stringify(const size_t indent) const {
     return '"' + s + '"';
 }
 
-bool FString::matches(Expr* code, Captures& captures) const {
+bool FString::matches(Expr *code, Captures& captures) const {
     const auto* that = dynamic_cast<const FString*>(code);
     if (not that or str != that->str or exprs.size() != that->exprs.size()) return false;
 
@@ -127,7 +128,7 @@ Name::Name(std::string n, util::SourceSpan sp) noexcept : Expr{std::move(sp)}, n
 
 std::string Name::stringify(const size_t) const { return name; }
 
-bool Name::matches(Expr* code, Captures&) const {
+bool Name::matches(Expr *code, Captures&) const {
     const auto* that = dynamic_cast<const Name*>(code);
     return that and name == that->name;
 }
@@ -156,7 +157,7 @@ std::string List::stringify(const size_t indent) const {
     return s + "}";
 }
 
-bool List::matches(Expr* code, Captures& captures) const {
+bool List::matches(Expr *code, Captures& captures) const {
     const auto* that = dynamic_cast<const List*>(code);
     return that and sequenceMatches(elements, that->elements, captures);
 }
@@ -195,7 +196,7 @@ std::string Map::stringify(const size_t indent) const {
     return s + "}";
 }
 
-bool Map::matches(Expr* code, Captures& captures) const {
+bool Map::matches(Expr *code, Captures& captures) const {
     const auto* that = dynamic_cast<const Map*>(code);
     if (not that or items.size() != that->items.size()) return false;
 
@@ -246,7 +247,7 @@ std::string Tuple::stringify(const size_t indent) const {
     return s;
 }
 
-bool Tuple::matches(Expr* code, Captures& captures) const {
+bool Tuple::matches(Expr *code, Captures& captures) const {
     const auto* that = dynamic_cast<const Tuple*>(code);
     return that and sequenceMatches(elts, that->elts, captures);
 }
@@ -277,7 +278,7 @@ std::string Expansion::stringify(const size_t indent) const {
     return pack->stringify(indent) + "...";
 }
 
-bool Expansion::matches(Expr* code, Captures& captures) const {
+bool Expansion::matches(Expr *code, Captures& captures) const {
     const auto* that = dynamic_cast<const Expansion*>(code);
     return that and pack->matches(that->pack.get(), captures);
 }
@@ -305,7 +306,7 @@ std::string UnaryFold::stringify(const size_t indent) const {
         return "(... " + op + ' ' + pack->stringify(indent) + ')';
 }
 
-bool UnaryFold::matches(Expr* code, Captures& captures) const {
+bool UnaryFold::matches(Expr *code, Captures& captures) const {
     const auto* that = dynamic_cast<const UnaryFold*>(code);
     return that and op == that->op and left_to_right == that->left_to_right and pack->matches(that->pack.get(), captures);
 }
@@ -330,7 +331,7 @@ std::string SeparatedUnaryFold::stringify(const size_t indent) const {
     return '(' + lhs->stringify(indent) + ' ' + op1 + " ... " + op2 + ' ' + rhs->stringify(indent) + ')';
 }
 
-bool SeparatedUnaryFold::matches(Expr* code, Captures& captures) const {
+bool SeparatedUnaryFold::matches(Expr *code, Captures& captures) const {
     const auto* that = dynamic_cast<const SeparatedUnaryFold*>(code);
     return that
         and op1 == that->op1
@@ -376,7 +377,7 @@ std::string BinaryFold::stringify(const size_t indent) const {
         return "(... " + op + ' ' + pack->stringify(indent) + ' ' + op + ' ' + init->stringify(indent) + ')';
 }
 
-bool BinaryFold::matches(Expr* code, Captures& captures) const {
+bool BinaryFold::matches(Expr *code, Captures& captures) const {
     const auto* that = dynamic_cast<const BinaryFold*>(code);
     return that
         and op == that->op
@@ -417,7 +418,7 @@ std::string Assignment::stringify(const size_t indent) const {
     return lhs->stringify(indent) + " = " + rhs->stringify(indent + 4);
 }
 
-bool Assignment::matches(Expr* code, Captures& captures) const {
+bool Assignment::matches(Expr *code, Captures& captures) const {
     const auto* that = dynamic_cast<const Assignment*>(code);
     return that
         and is_syntax == that->is_syntax
@@ -452,7 +453,7 @@ std::string InferredAssignment::stringify(const size_t indent) const {
     return name.name + " := " + rhs->stringify(indent + 4);
 }
 
-bool InferredAssignment::matches(Expr* code, Captures& captures) const {
+bool InferredAssignment::matches(Expr *code, Captures& captures) const {
     const auto* that = dynamic_cast<const InferredAssignment*>(code);
     return that and name.name == that->name.name and rhs->matches(that->rhs.get(), captures);
 }
@@ -490,7 +491,7 @@ bool Hole::involvesName(const std::string_view sv) const {
     return sv == stringify() or expr->involvesName(sv);
 }
 
-bool Hole::matches(Expr* code, Captures& captures) const {
+bool Hole::matches(Expr *code, Captures& captures) const {
     // `sequenceMatches` handles rest holes..
     // getting here means one isn't in a list of things
     if (pack) util::error();
@@ -605,7 +606,7 @@ std::string Syntax::stringify(const size_t indent) const {
     return '`' + expr->stringify(indent + 4) + '`';
 }
 
-bool Syntax::matches(Expr* code, Captures& captures) const {
+bool Syntax::matches(Expr *code, Captures& captures) const {
     const auto* that = dynamic_cast<const Syntax*>(code);
     return that and expr->matches(that->expr.get(), captures);
 }
@@ -812,7 +813,7 @@ std::string Unpackment::stringify(const size_t indent) const {
     return s;
 }
 
-bool Unpackment::matches(Expr* code, Captures& captures) const {
+bool Unpackment::matches(Expr *code, Captures& captures) const {
     const auto* that = dynamic_cast<const Unpackment*>(code);
     return that
         and unpack::patternMatches(pattern.get(), that->pattern.get(), captures)
@@ -849,7 +850,7 @@ std::string InferredUnpackment::stringify(const size_t indent) const {
         + rhs->stringify(indent + 4);
 }
 
-bool InferredUnpackment::matches(Expr* code, Captures& captures) const {
+bool InferredUnpackment::matches(Expr *code, Captures& captures) const {
     const auto* that = dynamic_cast<const InferredUnpackment*>(code);
     return that
         and unpack::patternMatches(pattern.get(), that->pattern.get(), captures)
@@ -906,7 +907,7 @@ bool Class::involvesName(const std::string_view sv) const {
     );
 }
 
-bool Class::matches(Expr* code, Captures& captures) const {
+bool Class::matches(Expr *code, Captures& captures) const {
     const auto* that = dynamic_cast<const Class*>(code);
     if (not that or fields.size() != that->fields.size()) return false;
 
@@ -962,7 +963,7 @@ bool Union::involvesName(const std::string_view name) const {
     return false;
 }
 
-bool Union::matches(Expr* code, [[maybe_unused]] Captures& captures) const {
+bool Union::matches(Expr *code, [[maybe_unused]] Captures& captures) const {
     const auto* that = dynamic_cast<const Union*>(code);
     if (not that or types.size() != that->types.size()) return false;
 
@@ -1043,7 +1044,7 @@ bool Enum::involvesName(const std::string_view sv) const {
     );;
 }
 
-bool Enum::matches(Expr* code, Captures& captures) const {
+bool Enum::matches(Expr *code, Captures& captures) const {
     const auto* that = dynamic_cast<const Enum*>(code);
     if (
         not that or
@@ -1116,7 +1117,7 @@ std::string Match::stringify(const size_t indent) const {
     return s + std::string(indent, ' ') + "}";
 }
 
-bool Match::matches(Expr* code, Captures& captures) const {
+bool Match::matches(Expr *code, Captures& captures) const {
     const auto* that = dynamic_cast<const Match*>(code);
     if (not that or cases.size() != that->cases.size() or not expr->matches(that->expr.get(), captures)) return false;
 
@@ -1160,7 +1161,7 @@ bool Type::involvesName(const std::string_view) const {
     return false; // false
 }
 
-bool Type::matches(Expr* code, Captures& captures) const {
+bool Type::matches(Expr *code, Captures& captures) const {
     const auto* that = dynamic_cast<const Type*>(code);
     return that and typeMatches(type, that->type, captures);
 }
@@ -1347,7 +1348,7 @@ std::string Loop::stringify(const size_t indent) const {
     return s;
 }
 
-bool Loop::matches(Expr* code, Captures& captures) const {
+bool Loop::matches(Expr *code, Captures& captures) const {
     const auto* that = dynamic_cast<const Loop*>(code);
 
     return that
@@ -1408,7 +1409,7 @@ std::string Break::stringify(const size_t indent) const {
     return "break";
 }
 
-bool Break::matches(Expr* code, Captures& captures) const {
+bool Break::matches(Expr *code, Captures& captures) const {
     const auto* that = dynamic_cast<const Break*>(code);
     return that and optionalMatches(expr, that->expr, captures);
 }
@@ -1437,7 +1438,7 @@ std::string Continue::stringify(const size_t indent) const {
     return "continue";
 }
 
-bool Continue::matches(Expr* code, Captures& captures) const {
+bool Continue::matches(Expr *code, Captures& captures) const {
     const auto* that = dynamic_cast<const Continue*>(code);
     return that and optionalMatches(expr, that->expr, captures);
 }
@@ -1473,7 +1474,7 @@ std::string ListComp::stringify(const size_t indent) const {
     return s + " => " + body->stringify(indent + 4) + "}";
 }
 
-bool ListComp::matches(Expr* code, Captures& captures) const {
+bool ListComp::matches(Expr *code, Captures& captures) const {
     const auto* that = dynamic_cast<const ListComp*>(code);
 
     return that
@@ -1535,7 +1536,7 @@ std::string MapComp::stringify(const size_t indent) const {
     return s + " => " + body1->stringify(indent + 4) + ": " + body2->stringify() + "}";
 }
 
-bool MapComp::matches(Expr* code, Captures& captures) const {
+bool MapComp::matches(Expr *code, Captures& captures) const {
     const auto* that = dynamic_cast<const MapComp*>(code);
 
     return that
@@ -1591,7 +1592,7 @@ std::string Access::stringify(const size_t indent) const {
     return var->stringify(indent) + '.' + member->stringify(indent + 4);
 }
 
-bool Access::matches(Expr* code, Captures& captures) const {
+bool Access::matches(Expr *code, Captures& captures) const {
     const auto* that = dynamic_cast<const Access*>(code);
     return that
     and var->matches(that->var.get(), captures)
@@ -1630,7 +1631,7 @@ std::string Namespace::stringify(const size_t indent) const {
     return s + std::string(indent, ' ') + "}";
 }
 
-bool Namespace::matches(Expr* code, Captures& captures) const {
+bool Namespace::matches(Expr *code, Captures& captures) const {
     const auto* that = dynamic_cast<const Namespace*>(code);
     return that and name == that->name and sequenceMatches(space, that->space, captures);
 }
@@ -1667,7 +1668,7 @@ std::string Use::stringify(const size_t) const {
     return (global ? "use ::" : "use " ) + s + expr->stringify();
 }
 
-bool Use::matches(Expr* code, Captures&) const {
+bool Use::matches(Expr *code, Captures&) const {
     const auto* that = dynamic_cast<const Use*>(code);
     return that and global == that->global and expr->stringify() == that->expr->stringify() and spaces == that->spaces;
 }
@@ -1704,7 +1705,7 @@ std::string UseSpace::stringify(const size_t) const {
     return s + (pull_ops ? "::" : "");
 }
 
-bool UseSpace::matches(Expr* code, Captures&) const {
+bool UseSpace::matches(Expr *code, Captures&) const {
     const auto* that = dynamic_cast<const UseSpace*>(code);
     return that
         and global == that->global
@@ -1751,7 +1752,7 @@ std::string UseFix::stringify(const size_t) const {
     return s + "::" + op_name;
 }
 
-bool UseFix::matches(Expr* code, Captures&) const {
+bool UseFix::matches(Expr *code, Captures&) const {
     const auto* that = dynamic_cast<const UseFix*>(code);
     return that
         and global == that->global
@@ -1785,7 +1786,7 @@ std::string Import::stringify(const size_t) const {
     return "import " + s;
 }
 
-bool Import::matches(Expr* code, Captures&) const {
+bool Import::matches(Expr *code, Captures&) const {
     const auto* that = dynamic_cast<const Import*>(code);
     return that and path == that->path;
 }
@@ -1814,7 +1815,7 @@ std::string SpaceAccess::stringify(const size_t indent) const {
     return (global ? "::" : "") + s + expr->stringify(indent + 4);
 }
 
-bool SpaceAccess::matches(Expr* code, Captures&) const {
+bool SpaceAccess::matches(Expr *code, Captures&) const {
     const auto* that = dynamic_cast<const SpaceAccess*>(code);
     return that and global == that->global and spaces == that->spaces and expr->stringify() == that->expr->stringify();
 }
@@ -1838,7 +1839,7 @@ std::string Grouping::stringify(const size_t indent) const {
     return expr->stringify(indent);
 }
 
-bool Grouping::matches(Expr* code, Captures& captures) const {
+bool Grouping::matches(Expr *code, Captures& captures) const {
     return code and expr->matches(code, captures); // skip the parens
     // const auto* that = dynamic_cast<const Grouping*>(code);
     // return that and expr->matches(that->expr.get(), captures);
@@ -1867,7 +1868,7 @@ std::string UnaryOp::stringify(const size_t indent) const {
     return '(' + op + ' ' + expr->stringify(indent) + ')';
 }
 
-bool UnaryOp::matches(Expr* code, Captures& captures) const {
+bool UnaryOp::matches(Expr *code, Captures& captures) const {
     const auto* that = dynamic_cast<const UnaryOp*>(code);
     return that and op == that->op and expr->matches(that->expr.get(), captures);
 }
@@ -1896,7 +1897,7 @@ std::string BinOp::stringify(const size_t indent) const {
     return '(' + lhs->stringify(indent) + ' ' + op + ' ' + rhs->stringify(indent) + ')';
 }
 
-bool BinOp::matches(Expr* code, Captures& captures) const {
+bool BinOp::matches(Expr *code, Captures& captures) const {
     const auto* that = dynamic_cast<const BinOp*>(code);
     return that and op == that->op and lhs->matches(that->lhs.get(), captures) and rhs->matches(that->rhs.get(), captures);
 }
@@ -1925,7 +1926,7 @@ std::string PostOp::stringify(const size_t indent) const {
     return '(' + expr->stringify(indent) + ' ' + op + ')';
 }
 
-bool PostOp::matches(Expr* code, Captures& captures) const {
+bool PostOp::matches(Expr *code, Captures& captures) const {
     const auto* that = dynamic_cast<const PostOp*>(code);
     return that and op == that->op and expr->matches(that->expr.get(), captures);
 }
@@ -1954,7 +1955,7 @@ std::string CircumOp::stringify(const size_t indent) const {
     return '(' + op1 + ' ' + expr->stringify(indent) + ' ' + op2 + ')';
 }
 
-bool CircumOp::matches(Expr* code, Captures& captures) const {
+bool CircumOp::matches(Expr *code, Captures& captures) const {
     const auto* that = dynamic_cast<const CircumOp*>(code);
     return that and op1 == that->op1 and op2 == that->op2 and expr->matches(that->expr.get(), captures);
 }
@@ -2000,7 +2001,7 @@ std::string OpCall::stringify(const size_t indent) const {
     return '(' + s + ')';
 }
 
-bool OpCall::matches(Expr* code, Captures& captures) const {
+bool OpCall::matches(Expr *code, Captures& captures) const {
     const auto* that = dynamic_cast<const OpCall*>(code);
     if (not that or first != that->first or rest != that->rest or op_pos != that->op_pos) return false;
 
@@ -2060,7 +2061,7 @@ std::string Call::stringify(const size_t indent) const {
     return s + ')';
 }
 
-bool Call::matches(Expr* code, Captures& captures) const {
+bool Call::matches(Expr *code, Captures& captures) const {
     const auto* that = dynamic_cast<const Call*>(code);
 
     // not checking positional args because a \...pack hole may be present
@@ -2260,7 +2261,7 @@ std::string Closure::stringify(const size_t indent) const {
     return s;
 }
 
-bool Closure::matches(Expr* code, Captures& captures) const {
+bool Closure::matches(Expr *code, Captures& captures) const {
     const auto* that = dynamic_cast<const Closure*>(code);
 
     if (not that) return false;
@@ -2433,7 +2434,7 @@ std::string Block::stringify(const size_t indent) const {
     return s + std::string(indent, ' ') + "}";
 }
 
-bool Block::matches(Expr* code, Captures& captures) const {
+bool Block::matches(Expr *code, Captures& captures) const {
     const auto* that = dynamic_cast<const Block*>(code);
     return that and sequenceMatches(lines, that->lines, captures);
 }
@@ -2482,7 +2483,13 @@ std::string Cascade::stringify(const size_t indent) const {
     return s;
 }
 
-bool Cascade::matches(Expr* code, Captures& captures) const {
+
+bool Cascade::involvesName(const std::string_view sv) const {
+    return sv == stringify();
+}
+
+
+bool Cascade::matches(Expr *code, Captures& captures) const {
     const auto* that = dynamic_cast<const Cascade*>(code);
     if (not that or lines.size() != that->lines.size()) return false;
 
@@ -2490,10 +2497,6 @@ bool Cascade::matches(Expr* code, Captures& captures) const {
         if (not mine->matches(theirs.get(), captures)) return false;
 
     return true;
-}
-
-bool Cascade::involvesName(const std::string_view sv) const {
-    return sv == stringify();
 }
 
 ExprPtr Cascade::fillWith(const Fillings& fillings) const {
@@ -2504,6 +2507,37 @@ ExprPtr Cascade::fillWith(const Fillings& fillings) const {
 
 Node Cascade::variant() { return this; }
 
+
+
+
+OpRef::OpRef(const token::TokenKind k, std::string o, util::SourceSpan sp) noexcept
+:
+Expr{std::move(sp)},
+kind{k}, op{std::move(o)}
+{ }
+
+
+std::string OpRef::stringify(const size_t) const {
+    return token::stringify(kind) + ("::" + op);
+}
+
+bool OpRef::involvesName(const std::string_view sv) const {
+    return sv == stringify(); // not checking "infix" or the "op" name
+}
+
+bool OpRef::matches(Expr *code, Captures&) const {
+    const auto* that = dynamic_cast<const OpRef*>(code);
+    return that and kind == that->kind and op == that->op;
+}
+
+ExprPtr OpRef::fillWith(const Fillings&) const {
+    return std::make_shared<OpRef>(kind, op);
+}
+
+Node OpRef::variant() { return this; }
+
+
+
 Fix::Fix(std::string n, std::string up, std::string down, const int s, util::SourceSpan sp) noexcept
 :
 Expr{std::move(sp)},
@@ -2513,7 +2547,7 @@ low{std::move(down)},
 shift{s}
 { }
 
-bool Fix::matches(Expr* code, Captures& captures) const {
+bool Fix::matches(Expr *code, Captures& captures) const {
     const auto* that = dynamic_cast<const Fix*>(code);
     if (
         not that or
@@ -2545,6 +2579,8 @@ ExprPtr Fix::fillWith(const Fillings& fillings) const {
     return copy;
 }
 
+
+
 std::string Prefix::stringify(const size_t indent) const {
     const auto [c, token] = [this] -> std::pair<char, std::string> {
         if (shift < 0) return {'-', high};
@@ -2569,6 +2605,8 @@ token::TokenKind Prefix::type() const { return token::TokenKind::PREFIX; }
 bool Prefix::isPrefix() const { return true; }
 
 Node Prefix::variant() { return this; }
+
+
 
 std::string Infix::stringify(const size_t indent) const {
     const auto [c, token] = [this] -> std::pair<char, std::string> {

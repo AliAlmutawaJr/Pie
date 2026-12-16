@@ -1179,6 +1179,24 @@ struct Cascade : Expr {
 };
 
 
+struct OpRef : Expr {
+    token::TokenKind kind;
+    std::string op;
+
+
+    OpRef(const token::TokenKind, std::string op, util::SourceSpan sp = {}) noexcept;
+
+    std::string stringify(const size_t = 0) const override;
+
+    bool involvesName(const std::string_view sv) const override;
+
+    bool matches(Expr* code, Captures& captures) const override;
+
+    ExprPtr fillWith(const Fillings& fillings) const override;
+
+    Node variant() override;
+};
+
 
 // defintions of operators. Usage is BinOp or UnaryOp
 struct Fix : Expr {
@@ -1196,10 +1214,9 @@ struct Fix : Expr {
 
     Fix(std::string n, std::string up, std::string down, const int s, util::SourceSpan sp = {}) noexcept;
 
-    bool matches(Expr* code, Captures& captures) const override;
-
-
     bool involvesName(const std::string_view sv) const override;
+
+    bool matches(Expr* code, Captures& captures) const override;
 
     ExprPtr fillWith(const Fillings& fillings) const override;
 
@@ -1217,7 +1234,6 @@ struct Prefix : Fix {
     using Fix::Fix;
 
     std::string stringify(const size_t indent = 0) const override;
-
     std::unique_ptr<Fix> clone() const override;
     std::string OpName() const override;
     token::TokenKind type() const override;

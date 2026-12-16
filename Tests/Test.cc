@@ -1296,7 +1296,7 @@ __builtin_print(forward(f(1, 2)), forward(f()));
 }
 {
     const auto src = R"PIE(
-pieces = {1, "two", true};
+pieces = __builtin_into_pack({1, "two", true});
 __builtin_print(`g($...pieces)`);
 )PIE";
 
@@ -3556,7 +3556,7 @@ TEST_CASE("No Double Evaluation For Unpackmeters", "[Param]") {
     const auto src = R"(
 getName = () => __builtin_print("Ali");
 func = ({name = getName()}) => 0;
-func({1, "meow"});
+func({1});
 )";
 
     REQUIRE(pie::test::run(src) == "Ali");
@@ -5306,9 +5306,9 @@ TEST_CASE("Chained Unpackment!", "[Unpack]") {
 print = __builtin_print;
 
 
-{...w, end}    = 
-{a, {...b}, c} =
-{1, 2.5, 3}             =
+{...w, end}         = 
+{a, {...b}, c, ...} =
+{1, 2.5, 3, ...}    =
 {"one", {"two", "two and a half"}, "three", "four", "five", "six"};
 
 
@@ -8398,6 +8398,7 @@ print(func(1, 2, 3, 4));
 
 
 TEST_CASE("unary separated right fold", "[Fold]") {
+{
     const auto src = R"(
 print = __builtin_print;
 infix - = (a: Int, b: Int) => __builtin_sub(a, b);
@@ -8406,7 +8407,28 @@ func = (...args: ...Any) => (10 - ... - args); .: (1 - (10 - (2 - (10 - (3 - (4 
 print(func(1, 2, 3, 4));
 )";
 
-    REQUIRE(pie::test::run(src) == R"(-8)");
+    REQUIRE(pie::test::run(src) == R"(-20)");
+}
+{
+    const auto src = R"(
+infix + = (a, b) => __builtin_add(a, b);
+infix - = (a, b) => __builtin_sub(a, b);
+right = (...xs) => (10 - ... - xs);
+__builtin_print(right(1, 2, 3, 4));
+)";
+
+    REQUIRE(pie::test::run(src) == "-20");
+}
+{
+    const auto src = R"(
+infix + = (a, b) => __builtin_add(a, b);
+infix - = (a, b) => __builtin_sub(a, b);
+dual  = (...xs) => (xs + ... - 1);
+__builtin_print(dual(1, 2, 3, 4));
+)";
+
+    REQUIRE(pie::test::run(src) == "7");
+}
 }
 
 

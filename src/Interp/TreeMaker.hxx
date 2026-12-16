@@ -117,6 +117,8 @@ public:
 
     value::Object operator()(expr::Grouping*);
 
+    value::Object operator()(expr::OpRef*);
+
     value::Object operator()(expr::UnaryOp*);
 
     value::Object operator()(expr::BinOp*);

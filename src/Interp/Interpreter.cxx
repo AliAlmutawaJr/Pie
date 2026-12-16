@@ -472,16 +472,16 @@ Visitor::ValueType Visitor::operator()(const expr::UnaryFold *fold) {
 
             typeCheck(ret, func->type.params[first_idx],
                 "Type mis-match in Fold expressions with Infix operator '" + fold->op + 
-                "', parameter '" + params_strs[0] +
-                "' expected: " + func->type.params[0]->text() +
+                "', parameter '" + params_strs[first_idx] +
+                "' expected: " + func->type.params[first_idx]->text() +
                 ", got: " + stringify(ret) + " which is " + typeOf(ret)->text()
             );
 
 
             typeCheck(value, func->type.params[second_idx], 
                 "Type mis-match in Fold expressions with Infix operator '" + fold->op + 
-                "', parameter '" + params_strs[1] +
-                "' expected: " + func->type.params[1]->text() +
+                "', parameter '" + params_strs[second_idx] +
+                "' expected: " + func->type.params[second_idx]->text() +
                 ", got: " + stringify(value) + " which is " + typeOf(value)->text()
             );
 
@@ -507,7 +507,7 @@ Visitor::ValueType Visitor::operator()(const expr::UnaryFold *fold) {
             // if the overload set is resolved, no need to type check again...i think!!!
             func = resolveOverloadSet(
                 op->OpName(), op->funcs,
-                {ret, value}
+                fold->left_to_right ? std::vector{ret, value} : std::vector{value, ret}
                 // {validateType(typeOf(ret)), validateType(typeOf(value))},
             );
             func->type.ret                = validateType(std::move(func)->type.ret               );
@@ -574,17 +574,21 @@ Visitor::ValueType Visitor::operator()(const expr::SeparatedUnaryFold *fold) {
         }
     }
     else {
-        ret = sep;
+        ret = packlist->values.back();
 
-        const auto len = packlist->values.size();
-
-        values.push_back(std::move(packlist)->values[len - 1]);
-        values.push_back(std::move(packlist)->values[len - 2]);
-
-        for (const auto& value : packlist->values | std::views::reverse | std::views::drop(2)) {
+        for (const auto& value : packlist->values | std::views::reverse | std::views::drop(1)) {
             values.push_back(sep);
             values.push_back(value);
         }
+
+        // ret = sep;
+        // const auto len = packlist->values.size();
+        // values.push_back(std::move(packlist)->values[len - 1]);
+        // values.push_back(std::move(packlist)->values[len - 2]);
+        // for (const auto& value : packlist->values | std::views::reverse | std::views::drop(2)) {
+        //     values.push_back(sep);
+        //     values.push_back(value);
+        // }
     }
 
 
@@ -596,9 +600,9 @@ Visitor::ValueType Visitor::operator()(const expr::SeparatedUnaryFold *fold) {
     const auto& op2 = findOp(fold->op2);
     for (size_t i{}; const auto& value : values) {
         expr::Closure *func = 
-            (i++) % 2 == 1 ? // start with the second operator
-                resolveOverloadSet(op1->OpName(), op1->funcs, {ret, value}) :
-                resolveOverloadSet(op2->OpName(), op2->funcs, {ret, value}) ;
+            (i++ % 2 == 1) == l2r ? // start with the proper operator
+                resolveOverloadSet(op1->OpName(), op1->funcs, l2r ? std::vector{ret, value} : std::vector{value, ret}) :
+                resolveOverloadSet(op2->OpName(), op2->funcs, l2r ? std::vector{ret, value} : std::vector{value, ret}) ;
 
         // I think these lines are needed. Have to check 
         func->type.ret                = validateType(std::move(func)->type.ret             );
@@ -694,16 +698,16 @@ Visitor::ValueType Visitor::operator()(const expr::BinaryFold *fold) {
 
             ret = typeCheck(ret, func->type.params[first_idx],
                 "Type mis-match in Fold expressions with Infix operator '" + fold->op + 
-                "', parameter '" + params_strs[0] +
-                "' expected: " + func->type.params[0]->text() +
+                "', parameter '" + params_strs[first_idx] +
+                "' expected: " + func->type.params[first_idx]->text() +
                 ", got: " + stringify(ret) + " which is " + typeOf(ret)->text()
             );
 
 
             value = typeCheck(value, func->type.params[second_idx],
                     "Type mis-match in Fold expressions with Infix operator '" + fold->op + 
-                    "', parameter '" + params_strs[1] +
-                    "' expected: " + func->type.params[1]->text() +
+                    "', parameter '" + params_strs[second_idx] +
+                    "' expected: " + func->type.params[second_idx]->text() +
                     ", got: " + stringify(value) + " which is " + typeOf(value)->text()
             );
 
@@ -724,7 +728,9 @@ Visitor::ValueType Visitor::operator()(const expr::BinaryFold *fold) {
             // auto type1 = validateType(typeOf(ret  ));
             // auto type2 = validateType(typeOf(value));
 
-            func = resolveOverloadSet(op->OpName(), op->funcs, {ret, value});
+            // func = resolveOverloadSet(op->OpName(), op->funcs, {ret, value});
+            func = resolveOverloadSet(op->OpName(), op->funcs, fold->left_to_right ? std::vector{ret, value} : std::vector{value, ret});
+
             // * may be not needed....idk tho ;-;
             func->type.ret                = validateType(std::move(func)->type.ret               );
             func->type.params[ first_idx] = validateType(std::move(func)->type.params[ first_idx]);
@@ -1937,12 +1943,12 @@ Visitor::ValueType Visitor::operator()(const expr::Syntax *syn) {
         // a rest hole takes a pack or a list, and is filled with a `List` of all of it
         const value::Elements* elements = nullptr;
         if      (std::holds_alternative<value::Pack>(value)) elements = get<value::Pack>(value).get();
-        else if (std::holds_alternative<value::List>(value)) elements = get<value::List>(value).elts.get();
-        else util::error("Rest hole `" + hole->stringify() + "` can only be filled with a pack or a list. Got: " + stringify(value));
+        // else if (std::holds_alternative<value::List>(value)) elements = get<value::List>(value).elts.get();
+        else util::error("Rest hole `" + hole->stringify() + "` can only be filled with a pack. Got: " + stringify(value));
+
 
         auto list = std::make_shared<expr::List>();
         for (const auto& element : elements->values) list->elements.push_back(toCode(element));
-
         fillings[name] = std::move(list);
     }
 
@@ -2173,6 +2179,11 @@ const value::Value& Visitor::checkReturnType(const value::Value& ret, const type
 
 
     return ret;
+}
+
+
+Visitor::ValueType Visitor::operator()(const expr::OpRef*) {
+    return {{}, {}};
 }
 
 Visitor::ValueType Visitor::operator()(const expr::UnaryOp *up) {
@@ -3928,6 +3939,12 @@ value::Value Visitor::constructorCall(const expr::Call *call, type::TypePtr type
     // auto type = validateType(get<type::TypePtr>(var));
 
     if (type::isClass(type)) return constructClass(call, std::move(type));
+
+    if (type::isEnum(type))
+        util::error(
+            "Cannot constructor enum: \n" + stringify(type) + 
+            "\nOnly one of its variants: " + call->stringify()
+        );
 
     if (type::isEnumVariant(type)) return constructEnumVariant(call, std::move(type));
 

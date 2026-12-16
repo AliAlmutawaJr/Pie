@@ -133,6 +133,7 @@ using Node = std::variant<
     struct Hole              *,
     struct Syntax            *,
     struct Grouping          *,
+    struct OpRef             *,
     struct UnaryOp           *,
     struct BinOp             *,
     struct PostOp            *,

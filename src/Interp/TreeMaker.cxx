@@ -481,6 +481,10 @@ namespace interp {
         });
     }
 
+    value::Object TreeMaker::operator()(expr::OpRef*) {
+        return makeObject({});
+    }
+
     value::Object TreeMaker::operator()(expr::UnaryOp *up) {
         return makeObject({
             {"node", "unary_op"},

@@ -428,13 +428,13 @@ public:
         const auto& expr_str,
         std::vector<ValueType>& valuetypes,
         const value::Value& value,
-        const size_t at_least,
+        const size_t atleast,
         const bool has_pack = false
     ) {
         if (std::holds_alternative<value::Object>(value)) {
             const auto& object = get<value::Object>(value);
 
-            if (object.second->members.size() < at_least) {
+            if (object.second->members.size() < atleast) {
                 if constexpr (TEST) return false;
                 else util::error("Unpacking more members than available: " + expr_str());
             }
@@ -452,7 +452,8 @@ public:
         else if (std::holds_alternative<value::EnumObject>(value)) {
             const auto& object = get<value::EnumObject>(value);
 
-            if (object.values->values.size() < at_least) {
+            // should we require exact length?
+            if (not has_pack and object.values->values.size() != atleast) {
                 if constexpr (TEST) return false;
                 else util::error("Unpacking more values than available: " + expr_str());
             }
@@ -464,7 +465,7 @@ public:
         else if (std::holds_alternative<value::List>(value)) {
             const auto& list = get<value::List>(value);
 
-            if (list.elts->values.size() < at_least) {
+            if (not has_pack and list.elts->values.size() != atleast) {
                 if constexpr (TEST) return false;
                 else util::error("Unpacking more elements than available: " + expr_str());
             }
@@ -476,7 +477,7 @@ public:
         else if (std::holds_alternative<value::Tuple>(value)) {
             const auto& tuple = get<value::Tuple>(value);
 
-            if (tuple.elts->values.size() < at_least) {
+            if (not has_pack and tuple.elts->values.size() != atleast) {
                 if constexpr (TEST) return false;
                 else util::error("Unpacking more elements than available: " + expr_str());
             }
@@ -488,20 +489,20 @@ public:
         else if (std::holds_alternative<value::Map>(value)) {
             const auto& map = get<value::Map>(value);
 
-            if (map.items->map.size() < at_least) {
+            if (not has_pack and map.items->map.size() != atleast) {
                 if constexpr (TEST) return false;
                 else util::error("Unpacking more elements than available: " + expr_str());
             }
 
             for (const auto& [key, value] : map.items->map) {
-                auto list = value::makeList({key, value});
+                auto list = value::makeTuple({key, value});
                 valuetypes.emplace_back(list, typeOf(list));
             }
         }
         else if (std::holds_alternative<value::Pack>(value)) {
             const auto& list = get<value::Pack>(value);
 
-            if (not has_pack and list->values.size() != at_least) {
+            if (not has_pack and list->values.size() != atleast) {
                 if constexpr (TEST) return false;
                 else util::error("Packs must be unpacked exactly: " + expr_str());
             }
@@ -528,23 +529,7 @@ public:
         const size_t at_least
     ) {
 
-        if (std::holds_alternative<value::Object>(value)) {
-            util::error("Map unpacking is not allowed on objects: " + expr_str());
-            // const auto& object = get<value::Object>(value);
-
-            // if (object.second->members.size() < at_least)
-            //     util::error("Unpacking more members than available: " + unpack->stringify());
-
-            // for (const auto& [name, type, value_ptr] : object.second->members) {
-            //     valuetypes.emplace_back(ValueType{name.name, type::builtins::String()}, ValueType{*value_ptr, type});
-            // }
-
-            // // valuetypes.emplace_back(
-            // //     ValueType{*get<2>(object.second->members[0]), get<1>(object.second->members[0])},
-            // //     ValueType{*get<2>(object.second->members[1]), get<1>(object.second->members[1])}
-            // // );
-        }
-        else if (std::holds_alternative<value::List>(value)) {
+        if (std::holds_alternative<value::List>(value)) {
             const auto& list = get<value::List>(value);
 
             if (list.elts->values.size() < at_least)
@@ -566,6 +551,7 @@ public:
                 valuetypes.emplace_back(ValueType{key, map_type->key_type}, ValueType{val, map_type->val_type});
             }
         }
+        else util::error("Map unpacking is not allowed: " + expr_str());
     }
 
 
@@ -1595,21 +1581,14 @@ public:
 
     const value::Value& checkReturnType(const value::Value& ret, const type::TypePtr return_type, const std::source_location& location = std::source_location::current());
 
-    ValueType operator()(const expr::UnaryOp *up);
 
 
-
-    ValueType operator()(const expr::BinOp *bp);
-
-
-    ValueType operator()(const expr::PostOp *pp);
-
-
-
-    ValueType operator()(const expr::CircumOp *cp);
-
-
-    ValueType operator()(const expr::OpCall *oc);
+    ValueType operator()(const expr::OpRef   *);
+    ValueType operator()(const expr::UnaryOp *);
+    ValueType operator()(const expr::BinOp   *);
+    ValueType operator()(const expr::PostOp  *);
+    ValueType operator()(const expr::CircumOp*);
+    ValueType operator()(const expr::OpCall  *);
 
     std::optional<value::Value> objectIsCallable(const value::Object& obj);
 
