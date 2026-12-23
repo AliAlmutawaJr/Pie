@@ -1,10 +1,14 @@
 #include "Interpreter.hxx"
 #include "Declarations.hxx"
+#include "Lex/Token.hxx"
 #include "Value/Value.hxx"
 
 
 #include <limits>
+#include <memory>
+#include <optional>
 #include <ranges>
+#include <vector>
 
 
 
@@ -2182,9 +2186,10 @@ const value::Value& Visitor::checkReturnType(const value::Value& ret, const type
 }
 
 
-Visitor::ValueType Visitor::operator()(const expr::OpRef*) {
-    return {{}, {}};
+Visitor::ValueType Visitor::operator()(const expr::OpRef *ref) {
+    return std::visit(*this, ref->closure->variant());
 }
+
 
 Visitor::ValueType Visitor::operator()(const expr::UnaryOp *up) {
     if (const auto& var = getVar(up->var_ID, liftName(up)); var) return *var;
@@ -2709,8 +2714,11 @@ Visitor::ValueType Visitor::operator()(const expr::OpCall *oc) {
 
 
     auto& op = [this, oc] -> auto& { // const std::unique_ptr<expr::Fix>&
-        if (opsContain(oc->first)) return findOp(oc->first);
-        return findPrefixOp(oc->first);
+        // guranteed not to be empty.. i think :)
+        if (oc->op_pos.front()) return findPrefixOp(oc->first);
+
+        // if (opsContain(oc->first)) 
+        return findOp(oc->first);
     }();
 
     expr::Closure* func;

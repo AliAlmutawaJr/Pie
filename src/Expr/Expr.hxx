@@ -974,8 +974,8 @@ struct PostOp : Expr {
 
 struct CircumOp : Expr {
     std::string op1;
-    std::string op2;
     ExprPtr expr;
+    std::string op2;
 
     CircumOp(std::string o1, std::string o2, ExprPtr e, util::SourceSpan sp = {}) noexcept;
 
@@ -991,6 +991,7 @@ struct CircumOp : Expr {
 };
 
 
+
 struct OpCall : Expr {
     std::string first;
     std::vector<std::string> rest;
@@ -998,7 +999,9 @@ struct OpCall : Expr {
     std::vector<bool> op_pos;
 
     OpCall(
-        std::string f, std::vector<std::string> ops, std::vector<ExprPtr> ex,
+        std::string f,
+        std::vector<std::string> ops,
+        std::vector<ExprPtr> ex,
         std::vector<bool> pos,
         util::SourceSpan sp = {}
     ) noexcept;
@@ -1044,8 +1047,8 @@ struct Closure : Expr {
     struct RegularParam {
         // std::string name;
         ExprPtr expr;
-        ssize_t ID = -1;
         bool is_syntax = false;
+        ssize_t ID = -1;
     };
 
     using Param = std::variant<RegularParam, unpack::PatternPtr>;
@@ -1087,6 +1090,7 @@ struct Closure : Expr {
 
     std::vector<interp::NameSpace*> spaces;
 
+
     Closure(
         std::vector<Param> ps,
         std::vector<Param> pos,
@@ -1124,6 +1128,13 @@ struct Closure : Expr {
     // void captureThis(const value::EnumObject& obj) { self = obj }
     void captureThis(const This& obj);
 
+
+    static std::string stringifyParam(
+        const Param& param,
+        const type::TypePtr& type,
+        const ExprPtr& def,
+        const size_t = 0
+    );
 
     std::string stringify(const size_t indent = 0) const override;
 
@@ -1179,23 +1190,6 @@ struct Cascade : Expr {
 };
 
 
-struct OpRef : Expr {
-    token::TokenKind kind;
-    std::string op;
-
-
-    OpRef(const token::TokenKind, std::string op, util::SourceSpan sp = {}) noexcept;
-
-    std::string stringify(const size_t = 0) const override;
-
-    bool involvesName(const std::string_view sv) const override;
-
-    bool matches(Expr* code, Captures& captures) const override;
-
-    ExprPtr fillWith(const Fillings& fillings) const override;
-
-    Node variant() override;
-};
 
 
 // defintions of operators. Usage is BinOp or UnaryOp
@@ -1224,6 +1218,26 @@ struct Fix : Expr {
     virtual std::string OpName() const = 0;
     virtual token::TokenKind type() const = 0;
     virtual bool isPrefix() const = 0;
+};
+
+
+struct OpRef : Expr {
+    token::Token kind;
+    const Fix *op;
+    ExprPtr closure; // should always be a Closure
+
+
+    OpRef(const token::Token, const Fix *op, ExprPtr c, util::SourceSpan sp = {}) noexcept;
+
+    std::string stringify(const size_t = 0) const override;
+
+    bool involvesName(const std::string_view sv) const override;
+
+    bool matches(Expr* code, Captures& captures) const override;
+
+    ExprPtr fillWith(const Fillings& fillings) const override;
+
+    Node variant() override;
 };
 
 
@@ -1258,9 +1272,7 @@ struct Infix : Fix {
 struct Suffix : Fix {
     using Fix::Fix;
 
-
     std::string stringify(const size_t indent = 0) const override;
-
 
     std::unique_ptr<Fix> clone() const override;
     std::string OpName() const override;

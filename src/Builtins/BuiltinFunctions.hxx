@@ -1,27 +1,28 @@
 #pragma once
 
-#include <chrono>
-#include <filesystem>
-#include <fstream>
-#include <iterator>
-#include <ranges>
-#include <ffi.h>
-#include <ratio>
 #include <string>
+#include <fstream>
+#include <filesystem>
+#include <ratio>
+#include <iterator>
+#include <algorithm>
+#include <ranges>
+#include <chrono>
 #include <thread>
 #include <type_traits>
 
 #include <dlfcn.h>
 
 
+#include <ffi.h>
 #include <stdx/tuple.hpp>
 #include <boost/multiprecision/cpp_int.hpp>
 #include <boost/multiprecision/cpp_bin_float.hpp>
 #include <boost/random/uniform_int_distribution.hpp>
 
 
-#include "Declarations.hxx"
 #include "ConstexprLookup.hxx"
+#include "../Declarations.hxx"
 #include "../Interp/TreeMaker.hxx"
 #include "../Utils/utils.hxx"
 #include "../Value/Value.hxx"
@@ -744,14 +745,16 @@ static constexpr auto functions = stdx::make_indexed_tuple<KeyFor>(
                 using T = std::remove_cvref_t<decltype(cont)>;
 
                 if constexpr (std::is_same_v<T, value::List>) {
-                    cont.elts->values =
-                        cont.elts->values | std::views::reverse | std::ranges::to<std::vector>();
+                    // cont.elts->values = cont.elts->values | std::views::reverse | std::ranges::to<std::vector>();
+                    std::ranges::reverse(cont.elts->values);
                 }
                 else if constexpr (std::is_same_v<T, value::Pack>) {
-                    cont->values = cont->values | std::views::reverse | std::ranges::to<std::vector>();
+                    // cont->values = cont->values | std::views::reverse | std::ranges::to<std::vector>();
+                    std::ranges::reverse(cont->values);
                 }
                 else { // std::string
-                    cont = cont | std::views::reverse | std::ranges::to<std::string>();
+                    // cont = cont | std::views::reverse | std::ranges::to<std::string>();
+                    std::ranges::reverse(cont);
                 }
 
                 return cont;

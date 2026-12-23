@@ -458,6 +458,15 @@ inline TypePtr Unit() {
     return std::make_shared<Tuple>(std::vector<TypePtr>{});
 }
 
+inline TypePtr functionOf(std::vector<TypePtr> params, TypePtr ret) {
+    return std::make_shared<Func>(
+        std::move(params),
+        std::vector<TypePtr>{},
+        std::vector<TypePtr>{},
+        std::move(ret   )
+    );
+}
+
 
 
 

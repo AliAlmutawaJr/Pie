@@ -4,7 +4,8 @@
 #include <ranges>
 
 #include "../Utils/utils.hxx"
-#include "Lex/Token.hxx"
+#include "../Declarations.hxx"
+#include "../Lex/Token.hxx"
 
 namespace pie::expr {
 
@@ -1915,6 +1916,8 @@ ExprPtr BinOp::fillWith(const Fillings& fillings) const {
 
 Node BinOp::variant() { return this; }
 
+
+
 PostOp::PostOp(std::string o, ExprPtr e, util::SourceSpan sp) noexcept
 :
 Expr{std::move(sp)},
@@ -1947,8 +1950,8 @@ CircumOp::CircumOp(std::string o1, std::string o2, ExprPtr e, util::SourceSpan s
 :
 Expr{std::move(sp)},
 op1{std::move(o1)},
-op2{std::move(o2)},
-expr{std::move(e)}
+expr{std::move(e)},
+op2{std::move(o2)}
 { }
 
 std::string CircumOp::stringify(const size_t indent) const {
@@ -2114,6 +2117,8 @@ ExprPtr Call::fillWith(const Fillings& fillings) const {
 
 Node Call::variant() { return this; }
 
+
+
 bool Closure::paramMatches(const Param& p1, const Param& p2, Captures &captures) {
     const bool regular1 = std::holds_alternative<RegularParam>(p1);
     const bool regular2 = std::holds_alternative<RegularParam>(p2);
@@ -2132,6 +2137,9 @@ bool Closure::paramMatches(const Param& p1, const Param& p2, Captures &captures)
 
     return param1.is_syntax == param2.is_syntax and param1.expr->matches(param2.expr.get(), captures);
 }
+
+
+
 
 Closure::Closure(
     std::vector<Param> ps,
@@ -2193,29 +2201,32 @@ void Closure::capturePrefixOps(const Operators& ops) {
 
 void Closure::captureThis(const This& obj) { self = obj; }
 
+
+std::string Closure::stringifyParam(
+    const Param& param,
+    const type::TypePtr& type,
+    const ExprPtr& def,
+    const size_t indent
+) {
+
+    std::string s;
+
+    if (std::holds_alternative<RegularParam>(param)) {
+        const auto& p = get<RegularParam>(param);
+        s += p.is_syntax ? '`' + p.expr->stringify(indent + 4) + '`' : p.expr->stringify(indent + 4);
+    }
+    else s = unpack::stringifyPattern(get<unpack::PatternPtr>(param).get());
+
+
+    if (not type::shouldReassign(type)) s += ": " + type->text();
+    if (def) s += " = " + def->stringify();
+
+    return s;
+}
+
+
+
 std::string Closure::stringify(const size_t indent) const {
-
-    auto stringifyParam = [indent] (
-        const Param& param,
-        const type::TypePtr& type,
-        const ExprPtr& def
-    ) {
-        std::string s;
-
-        if (std::holds_alternative<RegularParam>(param)) {
-            const auto& p = get<RegularParam>(param);
-            s += p.is_syntax ? '`' + p.expr->stringify(indent + 4) + '`' : p.expr->stringify(indent + 4);
-        }
-        else s = unpack::stringifyPattern(get<unpack::PatternPtr>(param).get());
-
-
-        if (not type::shouldReassign(type)) s += ": " + type->text();
-        if (def) s += " = " + def->stringify();
-
-        return s;
-    };
-
-
     // 0: (a, b)
     // 1: (a; b), (a, b;), (; a, b)
     // 2: (a; b; c), (a; b;), (; a; b)
@@ -2229,7 +2240,7 @@ std::string Closure::stringify(const size_t indent) const {
         std::string comma = "";
         const auto& [param, type, def] : std::views::zip(pos_params, type.pos_params, pos_defaults)
     ) {
-        s += comma + (variadic_index == v_index++ ? "..." : "") + stringifyParam(param, type, def);
+        s += comma + (variadic_index == v_index++ ? "..." : "") + stringifyParam(param, type, def, indent);
         comma = ", ";
     }
 
@@ -2239,7 +2250,7 @@ std::string Closure::stringify(const size_t indent) const {
         std::string comma = "";
         const auto& [param, type, def] : std::views::zip(params, type.params, defaults)
     ) {
-        s += comma + (variadic_index == v_index++ ? "..." : "") + stringifyParam(param, type, def);
+        s += comma + (variadic_index == v_index++ ? "..." : "") + stringifyParam(param, type, def, indent);
         comma = ", ";
     }
 
@@ -2249,7 +2260,7 @@ std::string Closure::stringify(const size_t indent) const {
         std::string comma = "";
         const auto& [param, type, def] : std::views::zip(kw_params, type.kw_params, kw_defaults)
     ) {
-        s += comma + (variadic_index == v_index++ ? "..." : "") + stringifyParam(param, type, def);
+        s += comma + (variadic_index == v_index++ ? "..." : "") + stringifyParam(param, type, def, indent);
         comma = ", ";
     }
 
@@ -2415,6 +2426,8 @@ bool Closure::involvesName(const std::string_view sv) const {
     return body->involvesName(sv);
 }
 
+
+
 Node Closure::variant() { return this; }
 
 Block::Block(std::vector<ExprPtr> l, util::SourceSpan sp) noexcept
@@ -2510,15 +2523,16 @@ Node Cascade::variant() { return this; }
 
 
 
-OpRef::OpRef(const token::TokenKind k, std::string o, util::SourceSpan sp) noexcept
+OpRef::OpRef(token::Token k, const Fix *o, ExprPtr c, util::SourceSpan sp) noexcept
 :
 Expr{std::move(sp)},
-kind{k}, op{std::move(o)}
+kind{std::move(k)}, op{std::move(o)},
+closure{std::move(c)}
 { }
 
 
 std::string OpRef::stringify(const size_t) const {
-    return token::stringify(kind) + ("::" + op);
+    return token::stringify(kind) + ("::{" + op->OpName() + '}');
 }
 
 bool OpRef::involvesName(const std::string_view sv) const {
@@ -2530,11 +2544,16 @@ bool OpRef::matches(Expr *code, Captures&) const {
     return that and kind == that->kind and op == that->op;
 }
 
-ExprPtr OpRef::fillWith(const Fillings&) const {
-    return std::make_shared<OpRef>(kind, op);
+ExprPtr OpRef::fillWith(const Fillings& fillings) const {
+    auto copy = std::make_shared<OpRef>(*this);
+    copy->closure->fillWith(fillings);
+    return copy;
+    // return std::make_shared<OpRef>(kind, op);
 }
 
 Node OpRef::variant() { return this; }
+
+
 
 
 

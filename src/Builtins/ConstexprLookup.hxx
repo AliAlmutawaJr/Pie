@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "../Value/Value.hxx"
+#include "../Utils/utils.hxx"
 
 
 namespace pie::builtins {

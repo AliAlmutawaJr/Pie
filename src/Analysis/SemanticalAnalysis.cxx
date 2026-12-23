@@ -1,7 +1,6 @@
 #include "SemanticalAnalysis.hxx"
 
 #include <algorithm>
-#include <functional>
 #include <optional>
 #include <source_location>
 #include <utility>
@@ -1067,7 +1066,9 @@ void SemanticalAnalysis::operator()(expr::Grouping *group) {
 }
 
 
-void SemanticalAnalysis::operator()(expr::OpRef*) { }
+void SemanticalAnalysis::operator()(expr::OpRef *ref) {
+    std::visit(*this, ref->closure->variant());
+}
 
 
 void SemanticalAnalysis::operator()(expr::UnaryOp *up) {

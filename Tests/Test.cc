@@ -1,4 +1,3 @@
-#include "Declarations.hxx"
 #define CATCH_CONFIG_MAIN
 #include "catch.hpp"
 
@@ -50,6 +49,110 @@
 .: .: shows(l);
 .: .: std::print(l);
 */
+
+
+TEST_CASE("Operator References", "[Operator]") {
+{
+    const auto src = R"PIE(
+infix + = (a, b) => __builtin_add(a, b);
+infix + = (a: String, b: String) => __builtin_concat(a, b);
+
+__builtin_print(infix::+("Hello", "World!"));
+)PIE";
+
+    REQUIRE(pie::test::run(src) == "HelloWorld!");
+}
+{
+    const auto src = R"PIE(
+infix + = (a, b) => __builtin_add(a, b);
+infix + = (a: String, b: String) => __builtin_concat(a, b);
+
+space test {
+    infix + = (a: Bool, b: Bool) => "bool";
+};
+
+x = space test { infix::+; };
+__builtin_print(x(1, 2));
+__builtin_print(x("1", "2"));
+__builtin_print(x(true, false));
+)PIE";
+
+    REQUIRE(pie::test::run(src) == R"(3
+12
+bool)");
+}
+{
+    const auto src = R"PIE(
+infix + = (a, b) => __builtin_add(a, b);
+infix + = (a: String, b: String) => __builtin_concat(a, b);
+
+space test {
+    infix + = (a: Bool, b: Bool) => "bool";
+};
+
+x = infix::+;
+__builtin_print(x(1, 2));
+__builtin_print(x("1", "2"));
+__builtin_print(x(true, false));
+)PIE";
+
+    REQUIRE_THROWS(pie::test::run(src) == R"(3
+12)");
+}
+}
+
+
+
+TEST_CASE("Mixing Prefix and Other Operatos using Mixfix Declaraton", "[Operator]") {
+{
+    const auto src = R"PIE(
+mixfix(+) - : = (_) => 10;
+mixfix(+) : - = (_) => 20;
+
+__builtin_print(- 1);
+__builtin_print(1 -);
+)PIE";
+
+    REQUIRE(pie::test::run(src) == R"(10
+20)");
+}
+{
+    const auto src = R"PIE(
+mixfix(+) : - = (_) => 20;
+mixfix(+) - : = (_) => 10;
+
+__builtin_print(- 1);
+__builtin_print(1 -);
+)PIE";
+
+    REQUIRE(pie::test::run(src) == R"(10
+20)");
+}
+{
+    const auto src = R"PIE(
+mixfix(+) : - = (_) => 20;
+mixfix(+) - : = (_) => 10;
+
+__builtin_print(1 -);
+__builtin_print(- 1);
+)PIE";
+
+    REQUIRE(pie::test::run(src) == R"(20
+10)");
+}
+{
+    const auto src = R"PIE(
+mixfix(+) - : = (_) => 10;
+mixfix(+) : - = (_) => 20;
+
+__builtin_print(1 -);
+__builtin_print(- 1);
+)PIE";
+
+    REQUIRE(pie::test::run(src) == R"(20
+10)");
+}
+}
 
 
 TEST_CASE("Universal Namespace Access", "[Space]") {

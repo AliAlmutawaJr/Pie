@@ -330,6 +330,8 @@ public:
             case INFIX :
             case SUFFIX:
             case EXFIX :
+                if (match(SCOPE_RESOLVE)) return opref(std::move(token));
+
                 return fixOperator(std::move(token));
 
             // block (scope) or list literal or map literal
@@ -1589,7 +1591,7 @@ public:
             if (std::ranges::any_of(defaults, [](const expr::ExprPtr& e) { return e != nullptr; }))
                 util::error("Syntax parameter's can't come after defaulted parameters!");
 
-            params.push_back(expr::Closure::RegularParam{s->expr, -1, true});
+            params.push_back(expr::Closure::RegularParam{s->expr, true});
             types.push_back(type::builtins::Syntax());
             defaults.push_back(nullptr);
         }
@@ -2804,6 +2806,235 @@ public:
     }
 
 
+
+    auto createOprefBody(const token::Token& token) {
+        using enum token::TokenKind;
+
+        const auto& op = [this, &token] {
+            const auto checkOp = [&token] (const std::shared_ptr<expr::Fix>& op) {
+                if (op->type() != token.kind) util::error(token.span, "Referenced operator not the same as specified reference");
+            };
+
+            switch (token.kind) {
+                case PREFIX: {
+                    if (match(L_BRACE)) {
+                        const auto& op = findPrefixOp(consume(/* NAME */).text);
+                        consume(R_BRACE);
+                        checkOp(op);
+                        return op;
+                    }
+                    else {
+                        const auto& op = findPrefixOp(consume(/* NAME */).text);
+                        checkOp(op);
+                        return op;
+                    }
+                }
+
+                case INFIX:
+                case SUFFIX: {
+                    if (match(L_BRACE)) {
+                        const auto& op = findOp(consume(/* NAME */).text);
+                        consume(R_BRACE);
+                        checkOp(op);
+                        return op;
+                    }
+                    else {
+                        const auto& op = findOp(consume(/* NAME */).text);
+                        checkOp(op);
+                        return op;
+                    }
+                }
+
+                case EXFIX: {
+                    consume(L_BRACE);
+                    const auto& op = findPrefixOp(consume(/* NAME */).text);
+                    checkOp(op);
+                    consume(COLON);
+                    // the cast is guranteed to be fine since checkOp already checked that it's an exfix
+                    if (dynamic_cast<const expr::Exfix*>(op.get())->name2 != consume(/* NAME */).text)
+                        util::error(token.span, "Referenced operator not found!");
+
+                    return op;
+                }
+
+                case MIXFIX: {
+                    std::vector<std::string> op_name;
+                    std::vector<bool> op_pos;
+                    consume(L_BRACE);
+                    while(not match(R_BRACE)) {
+                        if (match(COLON)) op_pos.push_back(false);
+                        else {
+                            op_pos.push_back(true);
+                            op_name.push_back(consume(/* NAME */).text);
+                        }
+                    }
+
+
+                // prefix operator check    vvvvv
+                    const auto& op = op_pos.front() ? findPrefixOp(op_name.front()) : findOp(op_name.front());
+
+                    checkOp(op);
+
+                    const auto* fix = dynamic_cast<const expr::Operator*>(op.get());
+                    if (op_pos != fix->op_pos) util::error(token.span, "Operator reference not found!");
+
+                    // no need to check the first name since that's how the operator was found anyway, so it must be correct
+                    for (const auto& [name1, name2] : std::views::zip(op_name | std::views::drop(1), fix->rest)) {
+                        if (name1 != name2)
+                            util::error(token.span, "Operator reference not found!");
+                    }
+
+                    return op;
+                }
+
+
+
+                default: std::unreachable();
+            }
+        }();
+
+
+
+
+        std::vector<expr::Closure::Param> params;
+        constexpr bool SYNTAX_PARAMETER = true;
+        switch (token.kind) {
+            using enum token::TokenKind;
+            case PREFIX:
+            case SUFFIX:
+            case EXFIX:
+                params.push_back(expr::Closure::RegularParam{std::make_shared<expr::Name>("__1"), SYNTAX_PARAMETER});
+            break;
+
+            case INFIX:
+                params.push_back(expr::Closure::RegularParam{std::make_shared<expr::Name>("__1"), SYNTAX_PARAMETER});
+                params.push_back(expr::Closure::RegularParam{std::make_shared<expr::Name>("__2"), SYNTAX_PARAMETER});
+            break;
+
+            case MIXFIX:
+                // the cast should already be checked. Needn't to worry
+                for (
+                    size_t i{};
+                    const auto pos : dynamic_cast<expr::Operator*>(op.get())->op_pos
+                ) {
+                    if (not pos) {
+                        params.push_back(
+                            expr::Closure::RegularParam{
+                                std::make_shared<expr::Name>("__" + std::to_string(++i)),
+                                SYNTAX_PARAMETER
+                            }
+                        );
+                    }
+                }
+            break;
+
+            default: std::unreachable();
+        }
+
+
+        expr::ExprPtr body = [&op, &token] -> expr::ExprPtr {
+            switch (token.kind) {
+                using enum token::TokenKind;
+                case PREFIX:
+                    return std::make_shared<expr::UnaryOp>(
+                        op->name,
+                        std::make_shared<expr::Call>(std::make_shared<expr::Name>("__1"))
+                    );
+
+                case INFIX:
+                    return std::make_shared<expr::BinOp>(
+                        std::make_shared<expr::Call>(std::make_shared<expr::Name>("__1")),
+                        op->name,
+                        std::make_shared<expr::Call>(std::make_shared<expr::Name>("__2"))
+                    );
+
+                case SUFFIX:
+                    return std::make_shared<expr::PostOp>(
+                        op->name,
+                        std::make_shared<expr::Call>(std::make_shared<expr::Name>("__1"))
+                    );
+
+                case EXFIX: {
+                    const auto* fix = dynamic_cast<const expr::Exfix*>(op.get());
+                    return std::make_shared<expr::CircumOp>(
+                        fix->name,
+                        fix->name2,
+                        std::make_shared<expr::Call>(std::make_shared<expr::Name>("__1"))
+                    );
+                }
+
+
+                case MIXFIX: {
+                    const auto* fix = dynamic_cast<const expr::Operator*>(op.get());
+
+                    std::vector<expr::ExprPtr> exprs;
+                    for (size_t i{}; const auto pos : dynamic_cast<expr::Operator*>(op.get())->op_pos) {
+                        if (not pos) {
+                            exprs.push_back(
+                                std::make_shared<expr::Call>(
+                                    std::make_shared<expr::Name>(
+                                        "__" + std::to_string(++i)
+                                    )
+                                )
+                            );
+                        }
+                    }
+
+                    return std::make_shared<expr::OpCall>(
+                        fix->name,
+                        fix->rest,
+                        std::move(exprs),
+                        fix->op_pos
+                    );
+                }
+
+
+                default: std::unreachable();
+            }
+        }();
+
+        return std::tuple{body, op, params};
+    }
+
+
+
+    expr::ExprPtr opref(token::Token token) {
+        constexpr std::vector<expr::Closure::Param> empty_param_vec;
+        constexpr std::vector<type::TypePtr> empty_type_vec;
+        constexpr std::vector<expr::ExprPtr> empty_expr_vec;
+
+
+        auto [body, op, params] = createOprefBody(token);
+
+        // initialize n elements to null
+        std::vector<type::TypePtr> param_types(params.size());
+        std::vector<expr::ExprPtr> expr_vec(params.size()); // intentionally null
+        std::ranges::generate(param_types, type::builtins::Syntax);
+
+
+        return std::make_shared<expr::OpRef>(
+            std::move(token),
+            dynamic_cast<const expr::Fix*>(op.get()),
+            std::make_shared<expr::Closure>(
+                empty_param_vec,
+                // pos-only arguments instead of general params
+                // so users can't do `__1 = 1`, basically so it doesn't leak
+                std::move(params),
+                empty_param_vec,
+                type::Func{
+                    empty_type_vec,
+                    std::move(param_types),
+                    empty_type_vec,
+                    type::builtins::Any(),
+                },
+                std::nullopt,
+                empty_expr_vec, expr_vec, empty_expr_vec,
+                body
+            )
+        );
+    }
+
+
     // operator defintion
     // fix(PREC) op = (...) => ...
     expr::ExprPtr fixOperator(token::Token token) {
@@ -3030,7 +3261,7 @@ public:
 
 
 
-        if (opsContain(first) or prefixOpsContain(first)) {
+        if (is_prefix ? prefixOpsContain(first) : opsContain(first)) {
             const auto& op = [this, is_prefix, &first] -> auto& {
                 if (is_prefix) return findPrefixOp(first);
                 else return findOp(first);
@@ -3383,7 +3614,7 @@ public:
         for (const auto& e : std::views::reverse(env))
             if (e.first.op_env.contains(op)) return e.first.op_env.at(op);
 
-        util::error<except::OperatorError>("", loc);
+        util::error<except::OperatorError>("Operator: " + op + " not found!", loc);
     }
 
     const std::shared_ptr<expr::Fix>& findPrefixOp(const std::string& op, const std::source_location& loc = std::source_location::current()) const {
@@ -3391,7 +3622,7 @@ public:
             if (e.first.prefix_op_env.contains(op)) return e.first.prefix_op_env.at(op);
         }
 
-        util::error<except::OperatorError>("", loc);
+        util::error<except::OperatorError>("Operator: " + op + " not found!", loc);
     }
 
 
