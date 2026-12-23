@@ -4,6 +4,8 @@
 
 
 [![C++ CI](https://github.com/AliAlmutawaJr/Pie/actions/workflows/cpp.yml/badge.svg)](https://github.com/AliAlmutawaJr/Pie/actions/workflows/cpp.yml)
+![GitHub Release](https://img.shields.io/github/v/release/AliAlmutawaJr/Pie)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 
 # Website!
@@ -55,7 +57,6 @@ If you're a windows dev and would like to contribute to Pie, writing a guide on 
 
 ### Todo (in order of priority)
 - [ ] Nested Namespace Declaration
-- [ ] Operator References
 - [ ] Clean up `ClassValue` (internal)
 - [ ] value::Function (instead of re-using expr::Closure)
 - [ ] Overloading Dot Operator (x.y)
@@ -79,6 +80,7 @@ If you're a windows dev and would like to contribute to Pie, writing a guide on 
 ---
 
 ### Done
+- [x] Operator References
 - [x] Namespace Universal Access
 - [x] Clean up builtin functions code (internal)
 - [x] Named Arguments for class constructors!
