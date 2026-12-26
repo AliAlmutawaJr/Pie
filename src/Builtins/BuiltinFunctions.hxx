@@ -639,7 +639,7 @@ static constexpr auto functions = stdx::make_indexed_tuple<KeyFor>(
                     if (ind < 0 or size_t(ind) >= a.elts->values.size())
                         util::error("Accessing tuple '" + stringify(a) + "' at index '" + ind.str() + "' which is out of bounds!");
 
-                    return a.elts->values[size_t(ind)]; 
+                    return a.elts->values[size_t(ind)];
                 }
                 else if constexpr (std::is_same_v<T, value::Map>) {
                     if (not a.items->map.contains(ind))
@@ -693,6 +693,12 @@ static constexpr auto functions = stdx::make_indexed_tuple<KeyFor>(
 
                     return cont.elts->values[size_t(at)] = that->typeCheck(elt, list_type.type);
                 }
+                else if constexpr (std::is_same_v<T, value::Tuple>) {
+                    if (at < 0 or size_t(at) >= cont.elts->values.size())
+                        util::error("Accessing tuple '" + stringify(cont) + "' at index '" + at.str() + "' which is out of bounds!");
+
+                    return cont.elts->values[size_t(at)] = elt;
+                }
                 else if constexpr (std::is_same_v<T, value::Map>) {
                     const auto type = that->typeOf(cont);
                     const auto& map_type = dynamic_cast<const type::Map&>(*type);
@@ -713,6 +719,7 @@ static constexpr auto functions = stdx::make_indexed_tuple<KeyFor>(
                 }
             }),
             TypeList<value::List, BigInt, Any>,
+            TypeList<value::Tuple, BigInt, Any>,
             TypeList<value::Map, Any, Any>,
             TypeList<value::Object, std::string, Any>
             // TypeList<std::string, BigInt>

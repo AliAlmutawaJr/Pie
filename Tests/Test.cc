@@ -48,6 +48,30 @@
 .: std::print(l);
 .: .: shows(l);
 .: .: std::print(l);
+
+
+
+
+
+
+.: a = (1, true, "hi");
+.: x: (Int, Bool) = a;
+
+.: std::print(a);
+.: std::print(x);
+.: __builtin_set(x, 1, false);
+.: std::print(a);
+.: std::print(x);
+
+
+.: c = {1, true, "hi"};
+.: z = c;
+
+.: std::print(c);
+.: std::print(z);
+.: __builtin_set(z, 1, false);
+.: std::print(c);
+.: std::print(z);
 */
 
 

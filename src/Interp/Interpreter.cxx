@@ -363,10 +363,15 @@ value::Value Visitor::typeCheck(const value::Value& value, const type::TypePtr& 
     }
 
     if (const auto *prod = type::isTuple(type)) {
-        auto tup = get<value::Tuple>(value);
+        // auto tup = get<value::Tuple>(value);
+        // auto tup = value::makeTuple(get<value::Tuple>(value).elts->values);
+        auto tup = value::makeTuple();
 
         // for (; tup.elts->values.size() > prod->types.size(); tup.elts->values.pop_back());
-        while (tup.elts->values.size() > prod->types.size()) tup.elts->values.pop_back();
+        // while (tup.elts->values.size() > prod->types.size()) tup.elts->values.pop_back();
+
+        for (const auto& elt : get<value::Tuple>(value).elts->values | std::views::take(prod->types.size()))
+            tup.elts->values.push_back(elt);
 
         return tup;
     }
@@ -422,6 +427,8 @@ void Visitor::bindParam(const expr::Closure::Param& parameter, ValueType valuety
     }
 }
 
+
+
 Visitor::ValueType Visitor::operator()(const expr::UnaryFold *fold) {
     if (const auto& var = getVar(fold->var_ID, liftName(fold)); var) return *var;
 
@@ -436,7 +443,7 @@ Visitor::ValueType Visitor::operator()(const expr::UnaryFold *fold) {
 
 
     value::Value ret = fold->left_to_right ? packlist->values.front() : packlist->values.back(); // [packlist->values.size() - 2];
-    const auto values = fold->left_to_right?
+    auto values = fold->left_to_right?
         packlist->values |                       std::views::drop(1) | /* std::views::as_rvalue | */ std::ranges::to<std::vector>():
         packlist->values | std::views::reverse | std::views::drop(1) | /* std::views::as_rvalue | */ std::ranges::to<std::vector>();
 
@@ -472,9 +479,9 @@ Visitor::ValueType Visitor::operator()(const expr::UnaryFold *fold) {
         // };
 
 
-        for (const auto& value : values) {
+        for (auto& value : values) {
 
-            typeCheck(ret, func->type.params[first_idx],
+            ret = typeCheck(ret, func->type.params[first_idx],
                 "Type mis-match in Fold expressions with Infix operator '" + fold->op + 
                 "', parameter '" + params_strs[first_idx] +
                 "' expected: " + func->type.params[first_idx]->text() +
@@ -482,7 +489,7 @@ Visitor::ValueType Visitor::operator()(const expr::UnaryFold *fold) {
             );
 
 
-            typeCheck(value, func->type.params[second_idx], 
+            value = typeCheck(value, func->type.params[second_idx], 
                 "Type mis-match in Fold expressions with Infix operator '" + fold->op + 
                 "', parameter '" + params_strs[second_idx] +
                 "' expected: " + func->type.params[second_idx]->text() +
@@ -506,9 +513,10 @@ Visitor::ValueType Visitor::operator()(const expr::UnaryFold *fold) {
     else { // fuck me
         // checkNoSyntaxType(op->funcs);
 
-        for (const auto& value : values) {
+        for (auto& value : values) {
 
             // if the overload set is resolved, no need to type check again...i think!!!
+            // future note: Actually, we may need to typecheck still to slice objects
             func = resolveOverloadSet(
                 op->OpName(), op->funcs,
                 fold->left_to_right ? std::vector{ret, value} : std::vector{value, ret}
@@ -519,8 +527,29 @@ Visitor::ValueType Visitor::operator()(const expr::UnaryFold *fold) {
             func->type.params[second_idx] = validateType(std::move(func)->type.params[second_idx]);
 
 
-            value::Environment args_env;
+            const std::array params_strs = {
+                stringifyParam(func->params[0]),
+                stringifyParam(func->params[1]),
+            };
 
+
+            ret = typeCheck(ret, func->type.params[first_idx],
+                "Type mis-match in Fold expressions with Infix operator '" + fold->op + 
+                "', parameter '" + params_strs[first_idx] +
+                "' expected: " + func->type.params[first_idx]->text() +
+                ", got: " + stringify(ret) + " which is " + typeOf(ret)->text()
+            );
+
+
+            value = typeCheck(value, func->type.params[second_idx], 
+                "Type mis-match in Fold expressions with Infix operator '" + fold->op + 
+                "', parameter '" + params_strs[second_idx] +
+                "' expected: " + func->type.params[second_idx]->text() +
+                ", got: " + stringify(value) + " which is " + typeOf(value)->text()
+            );
+
+
+            value::Environment args_env;
 
             bindParam(func->params[ first_idx], {std::move(ret  ), func->type.params[ first_idx]}, args_env);
             bindParam(func->params[second_idx], {value, func->type.params[second_idx]}, args_env);
@@ -539,6 +568,7 @@ Visitor::ValueType Visitor::operator()(const expr::UnaryFold *fold) {
 
     return {ret, func->type.ret};
 }
+
 
 Visitor::ValueType Visitor::operator()(const expr::SeparatedUnaryFold *fold) {
     if (const auto& var = getVar(fold->var_ID, liftName(fold)); var) return *var;
@@ -602,7 +632,11 @@ Visitor::ValueType Visitor::operator()(const expr::SeparatedUnaryFold *fold) {
 
     const auto& op1 = findOp(fold->op1);
     const auto& op2 = findOp(fold->op2);
-    for (size_t i{}; const auto& value : values) {
+
+    const auto op1_name = l2r ? fold->op1 : fold->op2;
+    const auto op2_name = l2r ? fold->op2 : fold->op1;
+
+    for (size_t i{}; auto& value : values) {
         expr::Closure *func = 
             (i++ % 2 == 1) == l2r ? // start with the proper operator
                 resolveOverloadSet(op1->OpName(), op1->funcs, l2r ? std::vector{ret, value} : std::vector{value, ret}) :
@@ -615,6 +649,30 @@ Visitor::ValueType Visitor::operator()(const expr::SeparatedUnaryFold *fold) {
 
         // this will pick the the last func called's type
         ret_type = func->type.ret;
+
+
+        const std::array params_strs = {
+            stringifyParam(func->params[0]),
+            stringifyParam(func->params[1]),
+        };
+
+
+        ret = typeCheck(ret, func->type.params[first_idx],
+            "Type mis-match in Fold expressions with Infix operator '" + op1_name + 
+            "', parameter '" + params_strs[first_idx] +
+            "' expected: " + func->type.params[first_idx]->text() +
+            ", got: " + stringify(ret) + " which is " + typeOf(ret)->text()
+        );
+
+
+        value = typeCheck(value, func->type.params[second_idx], 
+            "Type mis-match in Fold expressions with Infix operator '" + op2_name + 
+            "', parameter '" + params_strs[second_idx] +
+            "' expected: " + func->type.params[second_idx]->text() +
+            ", got: " + stringify(value) + " which is " + typeOf(value)->text()
+        );
+
+
 
         value::Environment args_env;
         bindParam(func->params[ first_idx], {std::move(ret  ), func->type.params[ first_idx]}, args_env);
@@ -629,6 +687,7 @@ Visitor::ValueType Visitor::operator()(const expr::SeparatedUnaryFold *fold) {
 
     return {ret, ret_type};
 }
+
 
 Visitor::ValueType Visitor::operator()(const expr::BinaryFold *fold) {
     if (const auto& var = getVar(fold->var_ID, liftName(fold)); var) return *var;
@@ -1525,6 +1584,8 @@ Visitor::ValueType Visitor::operator()(const expr::UseSpace *use) {
     return {value, type};
 }
 
+
+
 Visitor::ValueType Visitor::operator()(const expr::UseFix *use) {
     const auto ns = findNS(use->spaces, use->global);
 
@@ -2118,7 +2179,6 @@ void Visitor::checkNoSyntaxType(const std::vector<expr::ExprPtr>& funcs) {
                 util::error("Cannot have a 'Syntax' paramater in an overload set!");
         }
     }
-    return;
 }
 
 expr::Closure* Visitor::resolveOverloadSet(
@@ -4435,7 +4495,7 @@ value::Value Visitor::evaluateBuiltin(
         Operators prefix_ops, ops;
         for (const auto& e : env) {
             for (const auto& [op_name, op] : e->prefix_op_env) prefix_ops[op_name] = op;
-            for (const auto& [op_name, op] : e->nonpre_op_env       ) ops       [op_name] = op;
+            for (const auto& [op_name, op] : e->nonpre_op_env) ops       [op_name] = op;
         }
 
         try {
@@ -4444,10 +4504,10 @@ value::Value Visitor::evaluateBuiltin(
 
             analysis::SemanticalAnalysis anal;
             std::visit(anal, code->variant());
-            spliced_code.push_back(code);   // keeps it alive: values can point into it
+            spliced_code.push_back(code); // keeps it alive: values can point into it
 
             auto value = std::visit(*this, code->expr->variant()).value;
-            return value::makeList({true, std::move(value)});
+            return value::makeTuple({true, std::move(value)});
         }
         catch (const std::exception& e) {
             // without the terminal's colours
@@ -4745,7 +4805,9 @@ value::Value Visitor::evaluateBuiltin(
 
         const auto value1 = std::visit(*this, args[0]->variant()).value;
 
-        if (not std::holds_alternative<bool>(value1)) return value1; // return first falsy value
+        if (not std::holds_alternative<bool>(value1))
+            util::error("Can't apply logical `and` on non-boolean: " + args[0]->stringify());
+
         if (not get<bool>(value1)) return value1; // first falsey value
 
 
