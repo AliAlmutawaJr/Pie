@@ -1268,11 +1268,7 @@ print = __builtin_print;
 match `1 + 2` { `$a + $b` => print(a, b); };
 )PIE";
 
-    REQUIRE(pie::test::run(src) == R"(Syntax {
-    1
-} Syntax {
-    2
-})");
+    REQUIRE(pie::test::run(src) == R"(`1` `2`)");
 }
 {
     const auto src = R"PIE(
@@ -1300,9 +1296,7 @@ infix + = (a, b) => __builtin_add(a, b);
 match `1 + 2` { `${2 + 3} + 2` => __builtin_print(2 + 3); };
 )PIE";
 
-    REQUIRE(pie::test::run(src) == R"(Syntax {
-    1
-})");
+    REQUIRE(pie::test::run(src) == R"(`1`)");
 }
 {
     const auto src = R"PIE(
@@ -1310,11 +1304,7 @@ infix * = (a, b) => __builtin_mul(a, b);
 match `2 * 3` { `$+ * $1` => __builtin_print(+, 1); };
 )PIE";
 
-    REQUIRE(pie::test::run(src) == R"(Syntax {
-    2
-} Syntax {
-    3
-})");
+    REQUIRE(pie::test::run(src) == R"(`2` `3`)");
 }
 {
     const auto src = R"PIE(
@@ -1344,11 +1334,7 @@ f = (a, b) => a;
 match `f(1, b = 2)` { `f($a, b = $b)` => __builtin_print(a, b); };
 )PIE";
 
-    REQUIRE(pie::test::run(src) == R"(Syntax {
-    1
-} Syntax {
-    2
-})");
+    REQUIRE(pie::test::run(src) == R"(`1` `2`)");
 }
 }
 
@@ -1362,9 +1348,7 @@ swap = (`code`) => match code { `$a + $b` => `$b + $a`; };
 __builtin_print(swap(1 + 2 * 3));
 )PIE";
 
-    REQUIRE(pie::test::run(src) == R"(Syntax {
-    ((2 * 3) + 1)
-})");
+    REQUIRE(pie::test::run(src) == R"(`((2 * 3) + 1)`)");
 }
 {
     const auto src = R"PIE(
@@ -1373,9 +1357,7 @@ n = 10; s = "hi"; b = true;
 __builtin_print(`f($n, $s, $b)`);
 )PIE";
 
-    REQUIRE(pie::test::run(src) == R"(Syntax {
-    f(10, "hi", true)
-})");
+    REQUIRE(pie::test::run(src) == R"(`f(10, "hi", true)`)");
 }
 {
     const auto src = R"PIE(
@@ -1415,11 +1397,7 @@ forward = (`code`) => match code { `f($...args)` => `g(0, $...args)`; };
 __builtin_print(forward(f(1, 2)), forward(f()));
 )PIE";
 
-    REQUIRE(pie::test::run(src) == R"(Syntax {
-    g(0, 1, 2)
-} Syntax {
-    g(0)
-})");
+    REQUIRE(pie::test::run(src) == R"(`g(0, 1, 2)` `g(0)`)");
 }
 {
     const auto src = R"PIE(
@@ -1427,9 +1405,7 @@ pieces = __builtin_into_pack({1, "two", true});
 __builtin_print(`g($...pieces)`);
 )PIE";
 
-    REQUIRE(pie::test::run(src) == R"(Syntax {
-    g(1, "two", true)
-})");
+    REQUIRE(pie::test::run(src) == R"(`g(1, "two", true)`)");
 }
 {
     const auto src = R"PIE(
@@ -1481,15 +1457,7 @@ f = (...xs) => 0;
 match `f(1, 2, 3, 4)` { `f($first, $...middle, $last)` => __builtin_print(first, last, middle...); };
 )PIE";
 
-    REQUIRE(pie::test::run(src) == R"(Syntax {
-    1
-} Syntax {
-    4
-} Syntax {
-    2
-} Syntax {
-    3
-})");
+    REQUIRE(pie::test::run(src) == R"(`1` `4` `2` `3`)");
 }
 {
     const auto src = R"PIE(
@@ -1506,29 +1474,21 @@ infix + = (a, b) => __builtin_add(a, b);
 match `f(10, 20)` { `f($...{1 + 2})` => __builtin_print(1 + 2...); };
 )PIE";
 
-    REQUIRE(pie::test::run(src) == R"(Syntax {
-    10
-} Syntax {
-    20
-})");
+    REQUIRE(pie::test::run(src) == R"(`10` `20`)");
 }
 {
     const auto src = R"PIE(
 match `{1, 2, 3}` { `{$head, $..._}` => __builtin_print(head); };
 )PIE";
 
-    REQUIRE(pie::test::run(src) == R"(Syntax {
-    1
-})");
+    REQUIRE(pie::test::run(src) == R"(`1`)");
 }
 {
     const auto src = R"PIE(
 match `{1, 2, 3}` { `{$head, $...tail}` => __builtin_print(`{$...tail, $head}`); };
 )PIE";
 
-    REQUIRE(pie::test::run(src) == R"(Syntax {
-    {2, 3, 1}
-})");
+    REQUIRE(pie::test::run(src) == R"(`{2, 3, 1}`)");
 }
 {
     const auto src = R"PIE(
@@ -1565,9 +1525,7 @@ n = 3;
 __builtin_print(__builtin_eval(`$$x + $n`));
 )PIE";
 
-    REQUIRE(pie::test::run(src) == R"(Syntax {
-    1
-}
+    REQUIRE(pie::test::run(src) == R"(`1`
 13)");
 }
 {
@@ -1576,9 +1534,7 @@ prefix(LOW +) $ = (x) => __builtin_neg(x);
 match `$$ 5` { `$$ $x` => __builtin_print(x); };
 )PIE";
 
-    REQUIRE(pie::test::run(src) == R"(Syntax {
-    5
-})");
+    REQUIRE(pie::test::run(src) == R"(`5`)");
 }
 {
     const auto src = R"PIE(
@@ -5174,9 +5130,7 @@ x = log 1 + 2;
 __builtin_print(x);
 )";
 
-    REQUIRE(pie::test::run(src) == R"(Logging: Syntax {
-    (1 + 2)
-}
+    REQUIRE(pie::test::run(src) == R"(Logging: `(1 + 2)`
 3)");
 }
 

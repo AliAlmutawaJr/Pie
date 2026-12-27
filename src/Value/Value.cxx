@@ -116,12 +116,10 @@ std::string stringify(const Value& value, const size_t indent, const bool show_h
     }
 
     else if(std::holds_alternative<Code>(value)) {
-        const std::string space(indent + 4, ' ');
-
-        s = "Syntax {\n" + space + std::visit(
+        s = '`' + std::visit(
             [indent] (const auto& v) { return v->stringify(indent + 4); },
             get<Code>(value).node
-        ) + '\n' + std::string(indent, ' ') + '}';
+        ) + '`';
     }
 
     else if (std::holds_alternative<Pack>(value)) {
