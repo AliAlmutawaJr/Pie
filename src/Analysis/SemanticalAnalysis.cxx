@@ -1367,8 +1367,6 @@ void SemanticalAnalysis::addNamespaces(
 
 
 [[nodiscard]] std::optional<size_t> SemanticalAnalysis::findVariable(const std::string& name) const {
-    if (inside_syntax) return std::to_underlying(ReservedIDs::DYNAMIC);
-
     if (name.empty()) return {}; // no reason to search
 
     if (not current_space.empty()) {
@@ -1382,6 +1380,9 @@ void SemanticalAnalysis::addNamespaces(
     for (const auto& e : std::views::reverse(env))
         if (e.first.vars.contains(name)) return e.first.vars.at(name);
 
+
+    // either link up against the original name, or dynamically look for it later
+    if (inside_syntax) return std::to_underlying(ReservedIDs::DYNAMIC);
 
     return {};
 }
