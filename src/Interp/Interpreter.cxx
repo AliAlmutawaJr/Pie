@@ -1,7 +1,4 @@
 #include "Interpreter.hxx"
-#include "Declarations.hxx"
-#include "Lex/Token.hxx"
-#include "Value/Value.hxx"
 
 
 #include <limits>
@@ -17,16 +14,18 @@
 #endif
 
 #include "TreeMaker.hxx"
+#include "../Declarations.hxx"
 #include "../Utils/utils.hxx"
 #include "../Lex/Lexer.hxx"
 #include "../Analysis/SemanticalAnalysis.hxx"
 #include "../Parser/Parser.hxx"
+#include "../Value/Value.hxx"
+#include "../Type/Type.hxx"
 #include "../Builtins/Builtins.hxx"
 #include "../Builtins/BuiltinFunctions.hxx"
 #include "../Builtins/ConstexprLookup.hxx"
 #include "../Diagnostic/Exceptions.hxx"
 #include "../Diagnostic/Sources.hxx"
-#include "../Type/Type.hxx"
 
 
 
@@ -2315,8 +2314,12 @@ Visitor::ValueType Visitor::operator()(const expr::UnaryOp *up) {
     }
 
 
-    if (func->self) selves.push_back(*func->self);
-    util::Deferred d1{[this, cond = static_cast<bool>(func->self)] { if (cond) selves.pop_back(); }};
+
+    for (const auto& self : func->selfs) selves.push_back(self);
+    util::Deferred d1{[this, size = func->selfs.size()] {
+        for (size_t i{}; i < size; ++i) selves.pop_back();
+    }};
+
 
     auto old_spaces = std::move(current_space);
     current_space = std::move(func->spaces);
@@ -2337,9 +2340,9 @@ Visitor::ValueType Visitor::operator()(const expr::UnaryOp *up) {
     }
     else ret = std::visit(*this, func->body->variant()).value; // capturing logic will be done by the scope's visitor
 
-    if (func->self and std::holds_alternative<expr::Closure>(ret)) {
+    if (std::holds_alternative<expr::Closure>(ret)) {
         auto& f = get<expr::Closure>(ret);
-        f.captureThis(*func->self);
+        for (const auto& self : func->selfs) f.captureThis(self);
     }
 
     checkReturnType(ret, func->type.ret);
@@ -2500,8 +2503,10 @@ Visitor::ValueType Visitor::operator()(const expr::BinOp *bp) {
     // }
 
 
-    if (func->self) selves.push_back(*func->self);
-    util::Deferred d1{[this, cond = static_cast<bool>(func->self)] { if (cond) selves.pop_back(); }};
+    for (const auto& self : func->selfs) selves.push_back(self);
+    util::Deferred d1{[this, size = func->selfs.size()] {
+        for (size_t i{}; i < size; ++i) selves.pop_back();
+    }};
 
     auto old_spaces = std::move(current_space);
     current_space = std::move(func->spaces);
@@ -2522,9 +2527,9 @@ Visitor::ValueType Visitor::operator()(const expr::BinOp *bp) {
     }
     else ret = std::visit(*this, func->body->variant()).value;
 
-    if (func->self and std::holds_alternative<expr::Closure>(ret)) {
+    if (std::holds_alternative<expr::Closure>(ret)) {
         auto& f = get<expr::Closure>(ret);
-        f.captureThis(*func->self);
+        for (const auto& self : func->selfs) f.captureThis(self);
     }
 
     checkReturnType(ret, func->type.ret);
@@ -2618,8 +2623,10 @@ Visitor::ValueType Visitor::operator()(const expr::PostOp *pp) {
     }
 
 
-    if (func->self) selves.push_back(*func->self);
-    util::Deferred d1{[this, cond = static_cast<bool>(func->self)] { if (cond) selves.pop_back(); }};
+    for (const auto& self : func->selfs) selves.push_back(self);
+    util::Deferred d1{[this, size = func->selfs.size()] {
+        for (size_t i{}; i < size; ++i) selves.pop_back();
+    }};
 
     auto old_spaces = std::move(current_space);
     current_space = std::move(func->spaces);
@@ -2640,9 +2647,9 @@ Visitor::ValueType Visitor::operator()(const expr::PostOp *pp) {
     }
     else ret = std::visit(*this, func->body->variant()).value;
 
-    if (func->self and std::holds_alternative<expr::Closure>(ret)) {
+    if (std::holds_alternative<expr::Closure>(ret)) {
         auto& f = get<expr::Closure>(ret);
-        f.captureThis(*func->self);
+        for (const auto& self : func->selfs) f.captureThis(self);
     }
 
     checkReturnType(ret, func->type.ret);
@@ -2736,8 +2743,11 @@ Visitor::ValueType Visitor::operator()(const expr::CircumOp *cp) {
     }
 
 
-    if (func->self) selves.push_back(*func->self);
-    util::Deferred d1{[this, cond = static_cast<bool>(func->self)] { if (cond) selves.pop_back(); }};
+    for (const auto& self : func->selfs) selves.push_back(self);
+    util::Deferred d1{[this, size = func->selfs.size()] {
+        for (size_t i{}; i < size; ++i) selves.pop_back();
+    }};
+
 
     auto old_spaces = std::move(current_space);
     current_space = std::move(func->spaces);
@@ -2758,9 +2768,9 @@ Visitor::ValueType Visitor::operator()(const expr::CircumOp *cp) {
     }
     else ret = std::visit(*this, func->body->variant()).value;
 
-    if (func->self and std::holds_alternative<expr::Closure>(ret)) {
+    if (std::holds_alternative<expr::Closure>(ret)) {
         auto& f = get<expr::Closure>(ret);
-        f.captureThis(*func->self);
+        for (const auto& self : func->selfs) f.captureThis(self);
     }
 
     checkReturnType(ret, func->type.ret);
@@ -2861,8 +2871,10 @@ Visitor::ValueType Visitor::operator()(const expr::OpCall *oc) {
     }
 
 
-    if (func->self) selves.push_back(*func->self);
-    util::Deferred d1{[this, cond = static_cast<bool>(func->self)] { if (cond) selves.pop_back(); }};
+    for (const auto& self : func->selfs) selves.push_back(self);
+    util::Deferred d1{[this, size = func->selfs.size()] {
+        for (size_t i{}; i < size; ++i) selves.pop_back();
+    }};
 
     auto old_spaces = std::move(current_space);
     current_space = std::move(func->spaces);
@@ -2883,9 +2895,9 @@ Visitor::ValueType Visitor::operator()(const expr::OpCall *oc) {
     }
     else ret = std::visit(*this, func->body->variant()).value;
 
-    if (func->self and std::holds_alternative<expr::Closure>(ret)) {
+    if (std::holds_alternative<expr::Closure>(ret)) {
         auto& f = get<expr::Closure>(ret);
-        f.captureThis(*func->self);
+        for (const auto& self : func->selfs) f.captureThis(self);
     }
 
     checkReturnType(ret, func->type.ret);
@@ -3347,8 +3359,8 @@ Visitor::ValueType Visitor::closureCall(
     expr::Closure func,
     std::vector<pie::expr::ExprPtr> args
 ) {
-    if (func.self) selves.push_back(*func.self);
-    util::Deferred d1{[this, cond = static_cast<bool>(func.self)] { if (cond) selves.pop_back(); }};
+    for (const auto& self : func.selfs) selves.push_back(self);
+    util::Deferred d1{[this, size = func.selfs.size()] { for (size_t i{}; i < size; ++i) selves.pop_back(); }};
 
     auto old_spaces = std::move(current_space);
     current_space = std::move(func.spaces);
@@ -3641,8 +3653,9 @@ Visitor::ValueType Visitor::closureCall(
     }
     else ret = std::visit(*this, func.body->variant()).value;
 
-    if (func.self and std::holds_alternative<expr::Closure>(ret)) {
-        get<expr::Closure>(ret).captureThis(*func.self);
+    if (std::holds_alternative<expr::Closure>(ret)) {
+        auto& f = get<expr::Closure>(ret);
+        for (const auto& self : func.selfs) f.captureThis(self);
     }
 
 

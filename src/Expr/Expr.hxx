@@ -358,6 +358,13 @@ std::vector<ExprPtr> fillSequence(const std::vector<ExprPtr>& es, const Fillings
 struct Syntax : Expr {
     ExprPtr expr;
     std::vector<std::shared_ptr<Hole>> holes;
+
+    struct {
+        value::Env env{};
+        value::Env returned_env{};
+        value::Env passed_env{};
+    } envs;
+
     Syntax(ExprPtr e, util::SourceSpan sp = {}) noexcept;
 
     std::string stringify(const size_t indent = 0) const override;
@@ -1078,7 +1085,7 @@ struct Closure : Expr {
     // vm::Chunk compiled_body;
 
 
-    struct CapturedEnvs {
+    struct {
         value::Env env{};
         value::Env returned_env{};
         value::Env passed_env{};
@@ -1086,7 +1093,7 @@ struct Closure : Expr {
 
     // whether it's a member function or not
     using This = std::variant<value::Object, value::EnumObject>;
-    std::optional<This> self{};
+    std::vector<This> selfs{};
 
     std::vector<interp::NameSpace*> spaces;
 

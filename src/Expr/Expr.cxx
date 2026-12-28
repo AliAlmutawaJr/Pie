@@ -2199,7 +2199,9 @@ void Closure::capturePrefixOps(const Operators& ops) {
     }
 }
 
-void Closure::captureThis(const This& obj) { self = obj; }
+void Closure::captureThis(const This& obj) {
+    selfs.push_back(obj);
+}
 
 
 std::string Closure::stringifyParam(

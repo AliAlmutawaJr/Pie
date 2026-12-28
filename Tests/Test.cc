@@ -75,6 +75,29 @@
 */
 
 
+TEST_CASE("Nested Classes", "[Var][Class]") {
+{
+    const auto src = R"PIE(
+C = class {
+    a = 1;
+    C2 = class {
+        b = 2;
+        f = () => std::print(a, b);
+    };
+
+    f1 = () => C2().f();
+    f2 = C2().f;
+};
+C().f1();
+C().f2();
+)PIE";
+
+    REQUIRE(pie::test::run(src) == "1 2\n1 2");
+}
+}
+
+
+
 TEST_CASE("Operator References", "[Operator]") {
 {
     const auto src = R"PIE(
