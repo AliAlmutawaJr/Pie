@@ -1046,6 +1046,8 @@ Visitor::ValueType Visitor::operator()(const expr::InferredAssignment *infr) {
     return {std::move(value), std::move(type)};
 }
 
+
+
 std::optional<Visitor::ValueType> Visitor::checkMatchedMethod(const value::Value& value) {
     if (not std::holds_alternative<value::Object>(value)) return {};
 
@@ -1067,6 +1069,7 @@ std::optional<Visitor::ValueType> Visitor::checkMatchedMethod(const value::Value
 
     return std::visit(*this, expr::Call{std::make_shared<expr::Closure>(func)}.variant());
 }
+
 
 Visitor::ValueType Visitor::operator()(const expr::InferredUnpackment *unpack) {
     auto rhs = std::visit(*this, unpack->rhs->variant());
@@ -1256,6 +1259,10 @@ Visitor::ValueType Visitor::objectAccess(const value::Object& obj, const std::st
         auto& closure = get<expr::Closure>(value);
         closure.captureThis(obj);
     }
+    else if (std::holds_alternative<value::Code>(value)) {
+        auto& closure = get<value::Code>(value);
+        closure.captureThis(obj);
+    }
 
     return {value, type};
 }
@@ -1270,6 +1277,10 @@ Visitor::ValueType Visitor::enumObjectAccess(const value::EnumObject& obj, const
 
     if (std::holds_alternative<expr::Closure>(value)) {
         auto& closure = get<expr::Closure>(value);
+        closure.captureThis(obj);
+    }
+    else if (std::holds_alternative<value::Code>(value)) {
+        auto& closure = get<value::Code>(value);
         closure.captureThis(obj);
     }
 
@@ -1913,6 +1924,10 @@ std::optional<Visitor::ValueType> Visitor::memberOf(const value::Value& value, c
             auto& closure = get<expr::Closure>(value);
             closure.captureThis(get<value::Object>(value)); // enums can only hold types, so must be an object!
         }
+        else if (std::holds_alternative<value::Code>(value)) {
+            auto& closure = get<value::Code>(value);
+            closure.captureThis(get<value::Object>(value));
+        }
 
         return {{value, type}};
     }
@@ -2337,11 +2352,21 @@ Visitor::ValueType Visitor::operator()(const expr::UnaryOp *up) {
 
         if (std::holds_alternative<expr::Closure>(ret))
             captureEnvForReturnedClosure(get<expr::Closure>(ret));
+        else if (std::holds_alternative<value::Code>(ret))
+            captureEnvForReturnedClosure(get<value::Code>(ret));
     }
     else ret = std::visit(*this, func->body->variant()).value; // capturing logic will be done by the scope's visitor
 
+
+    // is this even needed?
+    // I don't think operators can be member functions,
+    // therefore, they cannot have a `self`..
     if (std::holds_alternative<expr::Closure>(ret)) {
         auto& f = get<expr::Closure>(ret);
+        for (const auto& self : func->selfs) f.captureThis(self);
+    }
+    else if (std::holds_alternative<value::Code>(ret)) {
+        auto& f = get<value::Code>(ret);
         for (const auto& self : func->selfs) f.captureThis(self);
     }
 
@@ -2524,11 +2549,17 @@ Visitor::ValueType Visitor::operator()(const expr::BinOp *bp) {
 
         if (std::holds_alternative<expr::Closure>(ret))
             captureEnvForReturnedClosure(get<expr::Closure>(ret));
+        else if (std::holds_alternative<value::Code>(ret))
+            captureEnvForReturnedClosure(get<value::Code>(ret));
     }
     else ret = std::visit(*this, func->body->variant()).value;
 
     if (std::holds_alternative<expr::Closure>(ret)) {
         auto& f = get<expr::Closure>(ret);
+        for (const auto& self : func->selfs) f.captureThis(self);
+    }
+    else if (std::holds_alternative<value::Code>(ret)) {
+        auto& f = get<value::Code>(ret);
         for (const auto& self : func->selfs) f.captureThis(self);
     }
 
@@ -2644,11 +2675,17 @@ Visitor::ValueType Visitor::operator()(const expr::PostOp *pp) {
 
         if (std::holds_alternative<expr::Closure>(ret))
             captureEnvForReturnedClosure(get<expr::Closure>(ret));
+        else if (std::holds_alternative<value::Code>(ret))
+            captureEnvForReturnedClosure(get<value::Code>(ret));
     }
     else ret = std::visit(*this, func->body->variant()).value;
 
     if (std::holds_alternative<expr::Closure>(ret)) {
         auto& f = get<expr::Closure>(ret);
+        for (const auto& self : func->selfs) f.captureThis(self);
+    }
+    else if (std::holds_alternative<value::Code>(ret)) {
+        auto& f = get<value::Code>(ret);
         for (const auto& self : func->selfs) f.captureThis(self);
     }
 
@@ -2765,11 +2802,17 @@ Visitor::ValueType Visitor::operator()(const expr::CircumOp *cp) {
 
         if (std::holds_alternative<expr::Closure>(ret))
             captureEnvForReturnedClosure(get<expr::Closure>(ret));
+        else if (std::holds_alternative<value::Code>(ret))
+            captureEnvForReturnedClosure(get<value::Code>(ret));
     }
     else ret = std::visit(*this, func->body->variant()).value;
 
     if (std::holds_alternative<expr::Closure>(ret)) {
         auto& f = get<expr::Closure>(ret);
+        for (const auto& self : func->selfs) f.captureThis(self);
+    }
+    else if (std::holds_alternative<value::Code>(ret)) {
+        auto& f = get<value::Code>(ret);
         for (const auto& self : func->selfs) f.captureThis(self);
     }
 
@@ -2892,6 +2935,8 @@ Visitor::ValueType Visitor::operator()(const expr::OpCall *oc) {
 
         if (std::holds_alternative<expr::Closure>(ret))
             captureEnvForReturnedClosure(get<expr::Closure>(ret));
+        else if (std::holds_alternative<value::Code>(ret))
+            captureEnvForReturnedClosure(get<value::Code>(ret));
     }
     else ret = std::visit(*this, func->body->variant()).value;
 
@@ -2899,11 +2944,17 @@ Visitor::ValueType Visitor::operator()(const expr::OpCall *oc) {
         auto& f = get<expr::Closure>(ret);
         for (const auto& self : func->selfs) f.captureThis(self);
     }
+    else if (std::holds_alternative<value::Code>(ret)) {
+        auto& f = get<value::Code>(ret);
+        for (const auto& self : func->selfs) f.captureThis(self);
+    }
 
     checkReturnType(ret, func->type.ret);
     return {ret, func->type.ret};
 }
 
+
+// todo: implement for enum objects
 std::optional<value::Value> Visitor::objectIsCallable(const value::Object& obj) {
     for (const auto& [name, type, value] : obj.second->members) {
         if (name.name == "call" and type::isFunction(typeOf(*value))) {
@@ -2915,10 +2966,11 @@ std::optional<value::Value> Visitor::objectIsCallable(const value::Object& obj) 
     return {};
 }
 
+
 Visitor::ValueType Visitor::operator()(const expr::Call *call) {
     if (const auto& var = getVar(call->var_ID, liftName(call)); var) return *var;
 
-    const auto args = call->args;
+    auto args = call->args;
 
 
     // // for pack expansions at call site (there could be multiple of em)
@@ -2988,9 +3040,48 @@ Visitor::ValueType Visitor::operator()(const expr::Call *call) {
 
 
     if (std::holds_alternative<value::Code>(var)) {
-        if (not args.empty()) util::error("Cannot pass arguments to syntax objects: " + call->stringify());
+        auto expanded = expandArgs(args);
+        if (not expanded.empty()) util::error("Cannot pass arguments to syntax objects: " + call->stringify());
 
-        return std::visit(*this, get<value::Code>(var).node);
+
+        auto& code = get<value::Code>(var);
+
+        for (const auto& self : code.selfs) selves.push_back(self);
+        util::Deferred d1{[this, size = code.selfs.size()] { for (size_t i{}; i < size; ++i) selves.pop_back(); }};
+
+        auto old_spaces = std::move(current_space);
+        current_space = std::move(code.spaces);
+        util::Deferred d2{[this, &old_spaces, &code] {
+            code.spaces = std::move(current_space);
+            current_space = std::move(old_spaces);
+        }};
+
+
+        ScopeGuard sg{this, value::EnvTag::FUNC, code.envs.env.env};
+        value::Environment args_env; // in case the lambda needs to capture
+        // bindNamedArgs(call, func, args_env);
+
+        sg.addEnv(code.envs.returned_env.env);
+        sg.addEnv(args_env);
+        sg.addEnv(code.envs.env.env);
+        sg.addEnv(code.envs.passed_env.env);
+        sg.addOps(code.envs.env.nonpre_op_env);
+        sg.addPrefixOps(code.envs.env.prefix_op_env);
+
+
+        auto [ret_value, ret_type] = std::visit(*this, get<value::Code>(var).node);
+
+
+        if (std::holds_alternative<expr::Closure>(ret_value)) {
+            auto& f = get<expr::Closure>(ret_value);
+            for (const auto& self : code.selfs) f.captureThis(self);
+        }
+        else if (std::holds_alternative<value::Code>(ret_value)) {
+            auto& f = get<value::Code>(ret_value);
+            for (const auto& self : code.selfs) f.captureThis(self);
+        }
+
+        return {ret_value, ret_type};
     }
 
 
@@ -3122,9 +3213,12 @@ value::Value Visitor::checkArg(value::Value val, const type::TypePtr& type, cons
 
     if (std::holds_alternative<expr::Closure>(val))
         captureEnvForPassedClosure(get<expr::Closure>(val));
+    else if (std::holds_alternative<value::Code>(val))
+        captureEnvForPassedClosure(get<value::Code>(val));
 
     return val;
 }
+
 
 void Visitor::bindNamedArgs(const expr::Call* call, const expr::Closure& func, value::Environment& args_env) {
     std::vector<ssize_t> taken; // parameters already bound by an earlier named argument
@@ -3399,7 +3493,7 @@ Visitor::ValueType Visitor::closureCall(
         types.insert(types.end(), func.type.params.begin(), func.type.params.end());
 
         // ugly af, i know
-        std::vector<expr::ExprPtr> defaults;
+        std::vector<expr::ExprPtr> defaults; // empty kuz they got exhausted during this call!
         for (const auto& def : func.pos_defaults) if (def) defaults.push_back(def);
         for (const auto& def : func.defaults)     if (def) defaults.push_back(def);
 
@@ -3484,17 +3578,6 @@ Visitor::ValueType Visitor::closureCall(
 
 
 
-    // bool missing_keyword = std::ranges::any_of(
-    //     std::views::zip(func.kw_params, func.kw_defaults),
-    //     [call] (const auto& p) {
-    //         const auto& [param, def] = p;
-
-    //         return
-    //             not def
-    //             and std::holds_alternative<expr::Closure::RegularParam>(param)
-    //             and not isNamed(call->named_args, get<expr::Closure::RegularParam>(param).expr->stringify());
-    //     }
-    // );
     bool missing_keyword = false;
     {
         auto named_args = call->named_args;
@@ -3650,11 +3733,17 @@ Visitor::ValueType Visitor::closureCall(
 
         if (std::holds_alternative<expr::Closure>(ret))
             captureEnvForReturnedClosure(get<expr::Closure>(ret));
+        else if (std::holds_alternative<value::Code>(ret))
+            captureEnvForReturnedClosure(get<value::Code>(ret));
     }
     else ret = std::visit(*this, func.body->variant()).value;
 
     if (std::holds_alternative<expr::Closure>(ret)) {
         auto& f = get<expr::Closure>(ret);
+        for (const auto& self : func.selfs) f.captureThis(self);
+    }
+    else if (std::holds_alternative<value::Code>(ret)) {
+        auto& f = get<value::Code>(ret);
         for (const auto& self : func.selfs) f.captureThis(self);
     }
 
@@ -3664,35 +3753,7 @@ Visitor::ValueType Visitor::closureCall(
     return {ret, func.type.ret};
 }
 
-void Visitor::captureEnvForReturnedClosure(expr::Closure& c) {
-    size_t found{};
 
-    for (size_t i{}; i < env.size(); ++i)
-        if (env[i]->tag == value::EnvTag::FUNC) found = i;
-
-    for (; found < env.size(); ++found) {
-        c.returnCapture(env[found]->env);
-    }
-}
-
-void Visitor::captureEnvForPassedClosure(expr::Closure& c) {
-    // starting at one so we don't capture globals
-    // of course, this is just a hack and not a fix
-    // the proper fix would capture a reference to the variable instead...
-    size_t found1 = 1;
-    size_t found2 = 1;
-
-    for (size_t i = 1; i < env.size(); ++i)
-        if (env[i]->tag == value::EnvTag::FUNC) {
-            found1 = found2;
-            found2 = i;
-        }
-
-
-    for (; found1 < found2; ++found1) {
-        c.passedCapture(env[found1]->env);
-    }
-}
 
 void Visitor::initializeRestOfMembers(
     std::vector<std::tuple<expr::Name, type::TypePtr, value::ValuePtr>>& members,
@@ -4192,8 +4253,12 @@ Visitor::ValueType Visitor::evalBlock(const std::vector<expr::ExprPtr>& lines) {
 
 
 
-    if (not last_expr_is_block and std::holds_alternative<expr::Closure>(ret))
-        captureEnvForReturnedClosure(get<expr::Closure>(ret));
+    if (not last_expr_is_block) {
+        if (std::holds_alternative<expr::Closure>(ret))
+            captureEnvForReturnedClosure(get<expr::Closure>(ret));
+        else if (std::holds_alternative<value::Code>(ret))
+            captureEnvForReturnedClosure(get<value::Code>(ret));
+    }
 
     return {ret, type};
 

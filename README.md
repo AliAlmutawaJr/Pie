@@ -57,21 +57,20 @@ If you're a windows dev and would like to contribute to Pie, writing a guide on 
 
 ### Todo (in order of priority)
 - [ ] Nested Namespace Declaration
-- [ ] Clean up `ClassValue` (internal)
-- [ ] value::Function (instead of re-using expr::Closure)
-- [ ] Overloading Dot Operator (x.y)
+- [ ] Better File IO
 - [ ] Add generators/coroutines!
+- [ ] Overloading Dot Operator (x.y)
 - [ ] Improve error messages (add line and column numbers)
+- [ ] value::Function (instead of re-using expr::Closure)
 - [ ] LSP
+- [ ] `Expr::involveName()` seems to be not exhastive, especially with Closure. Check it.
+- [ ] Clean up `ClassValue` (internal)
 - [ ] Design a system for variadic operators
 - [ ] Encode parameter's default value within the type system `= x`
 - [ ] Make `=` and `=>` overloadable
 - [ ] World domination
-- [ ] Better File IO
-- [ ] Bind parameter zones directly instead of flattening (internal)
 - [ ] Simplify Closure Captures without performance penalty (internal)
 - [ ] Breaking Out of Nested Loops
-- [ ] `Expr::involveName()` seems to be not exhastive, especially with Closure. Check it.
 - [ ] Fix builtin reset (value-reset, reset/name-reset) 
 - [ ] Move from Make to Bake
 - [ ] Add LLVM backend

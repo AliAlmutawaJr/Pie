@@ -359,12 +359,6 @@ struct Syntax : Expr {
     ExprPtr expr;
     std::vector<std::shared_ptr<Hole>> holes;
 
-    struct {
-        value::Env env{};
-        value::Env returned_env{};
-        value::Env passed_env{};
-    } envs;
-
     Syntax(ExprPtr e, util::SourceSpan sp = {}) noexcept;
 
     std::string stringify(const size_t indent = 0) const override;

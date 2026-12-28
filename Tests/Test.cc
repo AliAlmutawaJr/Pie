@@ -75,6 +75,30 @@
 */
 
 
+TEST_CASE("Environment Aware Syntax", "[Syntax]") {
+{
+    const auto src = R"PIE(
+
+infix + = (a, b) => __builtin_add(a, b);
+
+func = () => {
+    a = 1;
+    `a + b`;
+};
+
+expr = func();
+a = 2;
+b = 3;
+
+__builtin_print(expr());
+
+)PIE";
+
+    REQUIRE(pie::test::run(src) == "4");
+}
+}
+
+
 TEST_CASE("Nested Classes", "[Var][Class]") {
 {
     const auto src = R"PIE(
@@ -82,7 +106,7 @@ C = class {
     a = 1;
     C2 = class {
         b = 2;
-        f = () => std::print(a, b);
+        f = () => __builtin_print(a, b);
     };
 
     f1 = () => C2().f();

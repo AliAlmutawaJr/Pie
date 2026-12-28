@@ -54,9 +54,61 @@ struct Code {
     expr::ExprPtr expr;
     expr::Node node;
 
+
+    // capturing surrounding enovronment for deffered evaluation
+    // i mean, this is basically a thunk
+    struct {
+        value::Env env{};
+        value::Env returned_env{};
+        value::Env passed_env{};
+    } envs;
+
+    using This = std::variant<value::Object, value::EnumObject>;
+    std::vector<This> selfs{};
+
+    std::vector<interp::NameSpace*> spaces;
+
+
     explicit Code(expr::ExprPtr e) noexcept : expr{std::move(e)}, node{expr->variant()} { }
+
+
+
+    void inSpace(const std::vector<interp::NameSpace*>& sps) { spaces = sps; }
+
+    void capture(const value::Environment& e) {
+        for (const auto& [key, value] : e) {
+            envs.env.env[key] = value;
+        }
+    }
+
+    void returnCapture(const value::Environment& e) {
+        for (const auto& [key, value] : e) {
+            envs.returned_env.env[key] = value;
+        }
+    }
+
+    void passedCapture(const value::Environment& e) {
+        for (const auto& [key, value] : e) {
+            envs.passed_env.env[key] = value;
+        }
+    }
+
+    void captureOps(const Operators& ops) {
+        for (const auto& [key, value] : ops) {
+            envs.env.nonpre_op_env[key] = value;
+        }
+    }
+
+    void capturePrefixOps(const Operators& ops) {
+        for (const auto& [key, value] : ops) {
+            envs.env.prefix_op_env[key] = value;
+        }
+    }
+
+    void captureThis(const This& obj) { selfs.push_back(obj); }
 };
 [[maybe_unused]] inline Code borrow(expr::Expr* e) noexcept { return Code{expr::ExprPtr{expr::ExprPtr{}, e}}; }
+
 
 using VariantType = std::variant<
     // ssize_t,

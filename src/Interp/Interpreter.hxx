@@ -64,6 +64,13 @@ struct NameSpace {
 
 
 
+template <typename T>
+concept ClosureLike = requires(T t) {
+    t.returnCapture(value::Environment{});
+    t.passedCapture(value::Environment{});
+};
+
+
 class Visitor {
 
     const std::filesystem::path root;
@@ -2210,10 +2217,37 @@ public:
 
 
     // since all variables are always alive, it there is no need to capture variables...for now at least
-    void captureEnvForReturnedClosure(expr::Closure& c);
+    void captureEnvForReturnedClosure(ClosureLike auto& c) {
+        size_t found{};
+
+        for (size_t i{}; i < env.size(); ++i)
+            if (env[i]->tag == value::EnvTag::FUNC) found = i;
+
+        for (; found < env.size(); ++found) {
+            c.returnCapture(env[found]->env);
+        }
+    }
 
 
-    void captureEnvForPassedClosure(expr::Closure& c);
+
+    void captureEnvForPassedClosure(ClosureLike auto& c) {
+        // starting at one so we don't capture globals
+        // of course, this is just a hack and not a fix
+        // the proper fix would capture a reference to the variable instead...
+        size_t found1 = 1;
+        size_t found2 = 1;
+
+        for (size_t i = 1; i < env.size(); ++i)
+            if (env[i]->tag == value::EnvTag::FUNC) {
+                found1 = found2;
+                found2 = i;
+            }
+
+
+        for (; found1 < found2; ++found1) {
+            c.passedCapture(env[found1]->env);
+        }
+    }
 
 
 
